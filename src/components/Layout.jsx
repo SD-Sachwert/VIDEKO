@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useLayoutEffect, useRef } from 'react'
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { Outlet, useLocation, useNavigationType } from 'react-router-dom'
 import { useLenis } from 'lenis/react'
 
@@ -13,6 +13,13 @@ import Einwilligung from './Einwilligung.jsx'
 import { CartProvider } from '../shop/CartContext.jsx'
 import ShopOverlays from './merch/ShopOverlays.jsx'
 import { markiereHydriert } from '../lib/hydration.js'
+import { AKTIV as CONCIERGE_AKTIV } from './concierge/api.js'
+
+// Digitaler Empfang (VIDEKO Concierge): eigener Chunk, erst nach der Hydration
+// und nur, wenn VITE_CONCIERGE_API_URL gesetzt ist. Ohne URL erscheint nichts –
+// kein toter Button, kein Mock.
+const Concierge = lazy(() => import('./concierge/Concierge.jsx'))
+const keinAbo = () => () => {}
 
 // Scrollposition je History-Eintrag (location.key) in sessionStorage sichern.
 // Das ist dasselbe Muster wie React Routers eingebautes <ScrollRestoration>
@@ -43,6 +50,9 @@ export default function Layout() {
   // hydriert. Erst danach duerfen Komponenten Werte aus local-/sessionStorage
   // in den Render ziehen (siehe src/lib/hydration.js).
   useEffect(() => { markiereHydriert() }, [])
+  // Concierge erst nach der Hydration rendern: Server/Hydration liefern false,
+  // danach true – kein SSG-Mismatch, kein setState im Effect.
+  const clientBereit = useSyncExternalStore(keinAbo, () => true, () => false)
 
   // Laufende Scrollposition des aktuellen Eintrags festhalten.
   const scrollRef = useRef(0)
@@ -132,6 +142,9 @@ export default function Layout() {
         <Footer />
         <ShopOverlays />
         <Einwilligung />
+        {clientBereit && CONCIERGE_AKTIV && (
+          <Suspense fallback={null}><Concierge /></Suspense>
+        )}
       </div>
     </CartProvider>
   )

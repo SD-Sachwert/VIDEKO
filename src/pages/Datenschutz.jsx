@@ -1,6 +1,7 @@
 import Reveal from '../components/Reveal.jsx'
 import legalText from './datenschutz-text.txt?raw'
 import { aktiveDienste, DATENSCHUTZ_ALLGEMEIN } from '../lib/marketing.js'
+import { AKTIV as CONCIERGE_AKTIV } from '../components/concierge/api.js'
 
 /**
  * ACHTUNG – INTERNER STATUS (nicht im öffentlichen Text sichtbar):
@@ -45,6 +46,25 @@ if (DIENSTE.length) {
   ELEMENTS.splice(vor < 0 ? ELEMENTS.length : vor, 0, ...neu)
 }
 
+// Digitaler Empfang (VIDEKO Concierge): Abschnitt erscheint nur, wenn das
+// Widget per VITE_CONCIERGE_API_URL eingeschaltet ist. ROHFASSUNG – vor dem
+// Livegang juristisch prüfen (AV-Verträge Anthropic, OpenAI, Google).
+if (CONCIERGE_AKTIV) {
+  const vor = ELEMENTS.findIndex((el) => el.tag === 'h2' && el.text.startsWith('5.'))
+  const t = [
+    'Auf dieser Website kannst du auf Klick unseren digitalen Empfang („VIDEKO Concierge“) öffnen. Es handelt sich um einen KI-Assistenten, nicht um einen Menschen. Er öffnet sich nie von selbst. Seine Antworten sind unverbindlich; Preise, Lieferzeiten und Termine bestätigt dir ausschließlich unser Team.',
+    'Verarbeitete Daten: deine Chat-Nachrichten, die aufgerufene Unterseite, eine zufällige Sitzungskennung (im sessionStorage deines Browsers, kein Cookie) sowie ein nicht umkehrbarer Hash deiner IP-Adresse zum Schutz vor Missbrauch. Die IP-Adresse selbst speichern wir nicht. Bei Rückruf- oder Terminwunsch zusätzlich die Angaben, die du in das Formular einträgst (Name, Telefon, E-Mail, Wunschzeit, Thema).',
+    'Zweck und Rechtsgrundlage: Beantwortung deiner Fragen und Bearbeitung deiner Anfrage (Art. 6 Abs. 1 lit. b DSGVO – vorvertragliche Maßnahmen); Speicherung von Kontaktdaten und Chatverlauf zur Bearbeitung auf Grundlage deiner Einwilligung (Art. 6 Abs. 1 lit. a DSGVO), die du jederzeit per Mail an info@videko-kuechen.de widerrufen kannst; Missbrauchsschutz (Art. 6 Abs. 1 lit. f DSGVO).',
+    'Empfänger: Die Texte werden zur Erzeugung der Antworten an Anthropic PBC (USA) übertragen. Beim Sprachgespräch wird dein Audio in Echtzeit an OpenAI (USA) übertragen und dort in Text umgewandelt; Audioaufnahmen speichern wir nicht, nur das Text-Protokoll. Gespeichert wird bei Supabase (Server in der EU). Terminbuchungen landen in unserem Google-Kalender (Google Ireland Ltd.), Benachrichtigungen an unser Team per E-Mail. Für Übermittlungen in die USA stützen wir uns auf das EU-US Data Privacy Framework bzw. Standardvertragsklauseln.',
+    'Speicherdauer: Gesprächsverläufe ohne Anfrage löschen wir automatisch nach spätestens 180 Tagen. Verläufe zu einer Anfrage bewahren wir auf, solange die Anfrage bearbeitet wird; danach werden sie ebenfalls automatisch gelöscht. Du kannst jederzeit Auskunft und Löschung verlangen.',
+  ]
+  const neu = [
+    { tag: 'h3', text: 'Digitaler Empfang (KI-Assistent „VIDEKO Concierge“)', key: 'vc-h', id: 'concierge' },
+    ...t.map((text, i) => ({ tag: 'p', text, key: `vc-${i}` })),
+  ]
+  ELEMENTS.splice(vor < 0 ? ELEMENTS.length : vor, 0, ...neu)
+}
+
 export default function Datenschutz() {
   return (
     <>
@@ -57,7 +77,7 @@ export default function Datenschutz() {
           <Reveal className="legal legal--doc">
             {ELEMENTS.map((el) =>
               el.tag === 'h2' ? <h2 key={el.key}>{el.text}</h2>
-                : el.tag === 'h3' ? <h3 key={el.key}>{el.text}</h3>
+                : el.tag === 'h3' ? <h3 key={el.key} id={el.id}>{el.text}</h3>
                   : <p key={el.key}>{el.text}</p>
             )}
           </Reveal>
