@@ -349,42 +349,81 @@
 .vc-pegel__balken i[data-an='1'] { background: var(--gold-bright, #e8c978); }
 .vc-pegel__label { font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; }
 
-/* Mobile Begrüßungsblase (statt Auto-Vollbild) */
+/* Begrüßungsblase (Desktop + mobil). Ruhig, dunkel, eine feine Goldkante –
+   ein einziger Lichtschimmer beim Erscheinen, danach steht sie still. */
 .vc-blase {
   position: fixed;
-  right: 14px;
-  bottom: calc(14px + 58px + 12px);
+  right: max(20px, env(safe-area-inset-right));
+  bottom: calc(max(20px, env(safe-area-inset-bottom)) + 64px + 14px);
   z-index: 9000;
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
-  width: min(300px, calc(100vw - 28px));
-  padding: 4px 4px 4px 0;
-  border-radius: 16px 16px 6px 16px;
-  background: #12110f;
-  border: 1px solid rgba(232, 201, 120, 0.45);
-  box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.7);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  width: min(320px, calc(100vw - 40px));
+  padding: 6px 6px 12px 0;
+  border-radius: 18px 18px 6px 18px;
+  background: linear-gradient(160deg, #1d1b18 0%, #12110f 60%, #0c0b0a 100%);
+  border: 1px solid rgba(232, 201, 120, 0.32);
+  box-shadow: 0 24px 50px -20px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(0, 0, 0, 0.4);
   color: #f4efe4;
-  animation: vc-blase 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  overflow: hidden;
+  transform-origin: bottom right;
 }
+/* Feine Goldlinie oben, die einmal durchläuft. */
+.vc-blase::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, rgba(232, 201, 120, 0) 20%, rgba(232, 201, 120, 0.9) 50%, rgba(232, 201, 120, 0) 80%, transparent 100%);
+  background-size: 250% 100%;
+  background-position: 120% 0;
+  animation: vc-blase-linie 1.8s 0.45s cubic-bezier(0.4, 0, 0.2, 1) both;
+  pointer-events: none;
+}
+@keyframes vc-blase-linie { from { background-position: 120% 0; } to { background-position: -30% 0; } }
 .vc-blase__text {
-  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 10px 4px 10px 14px;
+  gap: 5px;
+  padding: 12px 4px 8px 18px;
   border: 0;
   background: none;
   color: inherit;
   text-align: left;
   cursor: pointer;
-  font: 13.5px/1.4 var(--sans);
+  font: 14px/1.45 var(--sans);
 }
-.vc-blase__text strong { color: var(--gold-bright, #e8c978); font: 600 15px/1.2 var(--serif); }
-.vc-blase__text span { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; opacity: 0.85; }
-.vc-blase__zu { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: rgba(244, 239, 228, 0.7); cursor: pointer; }
+.vc-blase__text strong { color: var(--gold-bright, #e8c978); font: 500 17px/1.2 var(--serif); letter-spacing: 0.005em; }
+.vc-blase__text strong span { font-size: 15px; }
+.vc-blase__text > span { color: rgba(244, 239, 228, 0.86); }
+.vc-blase__zu { align-self: start; display: grid; place-items: center; width: 30px; height: 30px; margin-top: 2px; border: 0; border-radius: 50%; background: transparent; color: rgba(244, 239, 228, 0.55); cursor: pointer; transition: color 0.2s ease, background 0.2s ease; }
 .vc-blase__zu:hover { color: #f4efe4; background: rgba(244, 239, 228, 0.08); }
-@keyframes vc-blase { from { opacity: 0; transform: translateY(10px) scale(0.96); } to { opacity: 1; transform: none; } }
+.vc-blase__zu:focus-visible, .vc-blase__text:focus-visible, .vc-blase__aktion:focus-visible { outline: 2px solid var(--gold-bright, #e8c978); outline-offset: 2px; border-radius: 10px; }
+.vc-blase__aktionen { grid-column: 1 / -1; display: flex; gap: 8px; padding: 2px 6px 0 18px; }
+.vc-blase__aktion {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(244, 239, 228, 0.18);
+  background: rgba(244, 239, 228, 0.04);
+  color: #f4efe4;
+  font: 500 13px/1 var(--sans);
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+.vc-blase__aktion:hover { border-color: rgba(244, 239, 228, 0.4); background: rgba(244, 239, 228, 0.08); }
+.vc-blase__aktion--gold { border-color: rgba(232, 201, 120, 0.55); color: var(--gold-bright, #e8c978); }
+.vc-blase__aktion--gold:hover { border-color: var(--gold-bright, #e8c978); background: rgba(232, 201, 120, 0.08); }
+
+/* Launcher: ein einziger, weicher Goldring, wenn die Blase erscheint. */
+.vc-start--ruft { animation: vc-ruft 1.6s 0.2s ease-out 1 both; }
+@keyframes vc-ruft {
+  0% { box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.65), 0 0 0 0 rgba(232, 201, 120, 0.5); }
+  100% { box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.65), 0 0 0 14px rgba(232, 201, 120, 0); }
+}
 
 /* Mobil: Vollbild */
 @media (max-width: 640px) {
@@ -400,6 +439,10 @@
   .vc-kopf { padding-top: max(16px, env(safe-area-inset-top)); }
   .vc-fuss { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
   .vc-start { height: 58px; right: 14px; bottom: 14px; }
+  .vc-blase { right: 14px; bottom: calc(14px + 58px + 12px); width: min(300px, calc(100vw - 28px)); }
+  .vc-blase__text { font-size: 13.5px; padding-left: 16px; }
+  .vc-blase__text strong { font-size: 16px; }
+  .vc-blase__aktionen { padding-left: 16px; }
   .vc-start__label { display: none; }
   .vc-start:not(.vc-start--offen) { width: 58px; padding: 0; justify-content: center; }
   .vc-start--offen { display: none; }
@@ -411,6 +454,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .vc-tippt i, .vc-anruf--aktiv, .vc-panel--auto, .vc-blase { animation: none; }
+  .vc-tippt i, .vc-anruf--aktiv, .vc-panel--auto, .vc-blase::before, .vc-start--ruft { animation: none; }
   .vc-pegel__balken i { transition: none; }
 }

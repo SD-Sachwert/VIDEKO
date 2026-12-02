@@ -1,10 +1,12 @@
 /**
  * VIDEKO Concierge – digitaler Empfang auf der Website.
  *
- * - Öffnet sich beim ersten Besuch je Tab-Sitzung einmal von selbst (Desktop),
- *   mobil erscheint stattdessen nur eine kleine Begrüßungsblase. Wer schließt,
- *   hat für die Sitzung Ruhe. Abschaltbar über config.autoOeffnen.aktiv.
- * - KI-Kennzeichnung im Kopf und im Fuß.
+ * - Beim ersten Besuch erscheint nach der konfigurierten Verzögerung eine kleine
+ *   Begrüßungsblase (Desktop und mobil) – der Chat selbst öffnet sich nie von
+ *   allein. Die Blase kommt je Tab-Sitzung höchstens einmal (nicht auf jeder
+ *   Unterseite), danach frühestens nach 7 Tagen wieder; wer sie wegklickt oder
+ *   den Chat benutzt, hat 30 Tage Ruhe. Abschaltbar über config.autoOeffnen.aktiv.
+ * - Dezente KI-Kennzeichnung im Kopf („KI-gestützt“), im Fuß und vor dem Sprachgespräch.
  * - Rückruf/Termin werden erst nach ausdrücklicher Bestätigung + Einwilligung
  *   gesendet; die KI selbst bucht und verschickt nie etwas.
  * - Keine Schlüssel im Browser – alles läuft über das Studio-Backend.
@@ -29,8 +31,30 @@ const CHIPS = [
   { label: 'Innenausbau', text: 'Macht ihr auch Innenausbau außerhalb der Küche?' },
   { label: 'Unsere Marken', text: 'Mit welchen Herstellern arbeitet ihr?' },
 ]
-const STANDARD_GRUSS = 'Hi, ich bin der digitale Empfang von VIDEKO. Frag mich alles rund um Küche, Studio und Innenausbau – oder lass dir direkt einen Termin oder Rückruf geben.'
+const STANDARD_GRUSS = 'Schön, dass du da bist! Ich bin der VIDEKO Concierge, dein digitaler Empfang. Ob neue Küche, Studio oder Innenausbau: Frag mich einfach. Und wenn du magst, suche ich dir direkt einen freien Termin raus.'
 const FORMULAR_ARTEN = ['rueckruf', 'termin', 'anfrage']
+
+// Begrüßungsblase: Häufigkeit über die Tab-Sitzung hinaus (nur Zeitstempel, keine Inhalte).
+const BLASE_KEY = 'videko-concierge-blase'
+const TAG = 24 * 60 * 60 * 1000
+const BLASE_WIEDER_NACH = 7 * TAG // gesehen, aber nicht reagiert
+const BLASE_RUHE_NACH_ZU = 30 * TAG // weggeklickt oder Chat benutzt
+const BLASE_STEHT_MS = { mobil: 14000, desktop: 30000 } // blendet sich danach leise aus
+
+function leseBlase() {
+  try {
+    const b = JSON.parse(localStorage.getItem(BLASE_KEY) || '{}')
+    return { gezeigt: Number(b.gezeigt) || 0, ruhe: Number(b.ruhe) || 0 }
+  } catch { return { gezeigt: 0, ruhe: 0 } }
+}
+function merkeBlase(teil) {
+  try { localStorage.setItem(BLASE_KEY, JSON.stringify({ ...leseBlase(), ...teil })) } catch { /* privat-Modus: egal */ }
+}
+function blaseFaellig() {
+  const { gezeigt, ruhe } = leseBlase()
+  const jetzt = Date.now()
+  return jetzt - ruhe > BLASE_RUHE_NACH_ZU && jetzt - gezeigt > BLASE_WIEDER_NACH
+}
 
 let naechsteId = 1
 const neueId = () => `m${Date.now()}${naechsteId++}`
@@ -46,8 +70,10 @@ function leseVerlauf() {
 function leseUi() {
   try {
     const u = JSON.parse(sessionStorage.getItem(UI_KEY) || '{}')
-    return { offen: u.offen === true, autoErledigt: u.autoErledigt === true, blase: u.blase === true }
-  } catch { return { offen: false, autoErledigt: false, blase: false } }
+    // Die Blase selbst wird bewusst nicht mitgenommen: Sie erscheint auf genau
+    // einer Seite und taucht beim Seitenwechsel nicht wieder auf.
+    return { offen: u.offen === true, autoErledigt: u.autoErledigt === true || !blaseFaellig() }
+  } catch { return { offen: false, autoErledigt: true } }
 }
 
 /** Minimales, sicheres Format: Absätze und **fett**. Kein HTML aus der KI. */
@@ -100,7 +126,7 @@ function SprachLeiste({ z, ctrl, startZeit, onAuflegen }) {
   }, [])
   const rest = ctrl && startZeit ? Math.max(0, ctrl.maxSekunden - Math.floor((jetzt - startZeit) / 1000)) : null
   const verbindungText = z.verbindung === 'verbunden' ? 'verbunden' : z.verbindung === 'getrennt' ? 'getrennt' : 'verbinde …'
-  const sprecherText = z.verbindung !== 'verbunden' ? '' : z.sprecher === 'du' ? 'Du sprichst' : z.sprecher === 'assistent' ? 'Assistent spricht' : 'Hört zu'
+  const sprecherText = z.verbindung !== 'verbunden' ? '' : z.sprecher === 'du' ? 'Du sprichst' : z.sprecher === 'assistent' ? 'Concierge spricht' : 'Hört zu'
   const stumm = z.mikro === 'stumm'
   const mehrereMikros = (z.geraete?.length || 0) > 1
 
@@ -121,7 +147,7 @@ function SprachLeiste({ z, ctrl, startZeit, onAuflegen }) {
       </div>
       <div className="vc-sprache__reihe">
         <Pegel quelle={ctrl?.pegelMikro} label="Du" aktiv={z.sprecher === 'du'} />
-        <Pegel quelle={ctrl?.pegelKi} label="KI" aktiv={z.sprecher === 'assistent'} />
+        <Pegel quelle={ctrl?.pegelKi} label="Concierge" aktiv={z.sprecher === 'assistent'} />
         <span className="vc-sprache__knoepfe">
           <button type="button" className="vc-knopf vc-knopf--klein" onClick={() => ctrl?.stumm(!stumm)} disabled={!ctrl} aria-pressed={stumm}>
             {stumm ? <MicOff size={15} /> : <Mic size={15} />} {stumm ? 'Stumm' : 'Stummschalten'}
@@ -153,7 +179,7 @@ export default function Concierge() {
   const [anfang] = useState(leseUi)
   const [offen, setOffen] = useState(anfang.offen)
   const [autoErledigt, setAutoErledigt] = useState(anfang.autoErledigt)
-  const [blase, setBlase] = useState(anfang.blase)
+  const [blase, setBlase] = useState(false)
   // 'wiederher' = nach Seitenwechsel ohne Animation, 'auto' = sanftes Auto-Öffnen, 'klick'
   const [oeffnenArt, setOeffnenArt] = useState(anfang.offen ? 'wiederher' : 'klick')
   const [config, setConfig] = useState(null) // null = noch nicht geladen
@@ -185,10 +211,10 @@ export default function Concierge() {
     try { sessionStorage.setItem(VERLAUF_KEY, JSON.stringify(nachrichten.filter((n) => n.text).slice(-60))) } catch { /* egal */ }
   }, [nachrichten])
 
-  // Offen/zu, Auto-Öffnen und Blase gelten für die ganze Tab-Sitzung.
+  // Offen/zu und „Begrüßung erledigt“ gelten für die ganze Tab-Sitzung.
   useEffect(() => {
-    try { sessionStorage.setItem(UI_KEY, JSON.stringify({ offen, autoErledigt, blase })) } catch { /* egal */ }
-  }, [offen, autoErledigt, blase])
+    try { sessionStorage.setItem(UI_KEY, JSON.stringify({ offen, autoErledigt })) } catch { /* egal */ }
+  }, [offen, autoErledigt])
 
   // Konfiguration nur laden, wenn das Fenster offen ist oder das Auto-Öffnen
   // noch aussteht – danach liegt sie im sessionStorage (kein Request je Seite).
@@ -208,19 +234,32 @@ export default function Concierge() {
     return () => { ab = true }
   }, [brauchtConfig, config])
 
-  // Auto-Öffnen: einmal je Sitzung, nach der konfigurierten Verzögerung.
+  // Begrüßungsblase: einmal je Sitzung nach der konfigurierten Verzögerung –
+  // nur wenn sie laut Häufigkeitsregel fällig ist. Der Chat bleibt zu.
   useEffect(() => {
     if (autoErledigt || !config || config.aktiv === false || !config.autoOeffnen?.aktiv) return
     const t = setTimeout(() => {
       setAutoErledigt(true)
-      if (offenRef.current) return
-      if (istMobil()) setBlase(true)
-      else { setOeffnenArt('auto'); setOffen(true) }
+      if (offenRef.current || !blaseFaellig()) return
+      merkeBlase({ gezeigt: Date.now() })
+      setBlase(true)
     }, config.autoOeffnen.verzoegerungMs)
     return () => clearTimeout(t)
   }, [autoErledigt, config])
 
-  const oeffnen = () => { setOeffnenArt('klick'); setBlase(false); setAutoErledigt(true); setOffen(true) }
+  // Die Blase blendet sich nach einer Weile leise aus (zählt nicht als Wegklicken).
+  const blaseHoverRef = useRef(false)
+  useEffect(() => {
+    if (!blase) return
+    const t = setTimeout(() => { if (!blaseHoverRef.current) setBlase(false) }, istMobil() ? BLASE_STEHT_MS.mobil : BLASE_STEHT_MS.desktop)
+    return () => clearTimeout(t)
+  }, [blase])
+
+  const oeffnen = () => {
+    if (blase) merkeBlase({ ruhe: Date.now() })
+    setOeffnenArt('klick'); setBlase(false); setAutoErledigt(true); setOffen(true)
+  }
+  const blaseZu = () => { merkeBlase({ ruhe: Date.now() }); setBlase(false) }
   const schliessen = () => { setOffen(false); setBlase(false) }
 
   // Fokus nur bei aktivem Öffnen – Auto-Öffnen darf keine Tastatur kapern.
@@ -383,7 +422,7 @@ export default function Concierge() {
         }
       } catch (err) {
         setKarte((k) => ({ id: neueId(), art: 'termin', vorbelegt: { ...(k?.art === 'termin' ? k.vorbelegt : {}), termin_art: args?.art }, termine: { kalender_verbunden: false, termine: [], fehler: err.message } }))
-        return { fehler: err.message || 'Termine nicht abrufbar' }
+        return { fehler: err.message || 'Die freien Termine lassen sich gerade nicht abrufen.' }
       }
     }
     if (name === 'formular_anzeigen') {
@@ -410,7 +449,7 @@ export default function Concierge() {
           setNachrichten((n) => [
             ...n,
             ...(meldung ? [{ id: neueId(), rolle: 'assistent', text: meldung, fehler: true }] : []),
-            { id: neueId(), rolle: 'system', text: grund === 'zeit' ? 'Sprachgespräch beendet (Zeitlimit erreicht).' : grund === 'verbindung' ? 'Die Verbindung ist abgebrochen.' : 'Sprachgespräch beendet.' },
+            { id: neueId(), rolle: 'system', text: grund === 'zeit' ? 'Unsere Sprechzeit ist um – schreib mir gern hier weiter.' : grund === 'verbindung' ? 'Die Verbindung ist abgebrochen.' : 'Gespräch beendet. Schreib mir gern, wenn noch etwas offen ist.' },
           ])
         },
       })
@@ -442,7 +481,7 @@ export default function Concierge() {
             className={`vc-panel${oeffnenArt === 'auto' ? ' vc-panel--auto' : ''}`}
             role="dialog"
             aria-modal="false"
-            aria-label="VIDEKO Concierge – KI-Assistent"
+            aria-label="VIDEKO Concierge – digitaler Empfang"
             data-lenis-prevent
             {...panelAnimation}
             transition={wenigBewegung ? { duration: 0.15 } : { type: 'spring', stiffness: 380, damping: 32 }}
@@ -451,7 +490,7 @@ export default function Concierge() {
               <div className="vc-avatar"><img src={logo} alt="" /></div>
               <div className="vc-kopf__text">
                 <strong>VIDEKO Concierge</strong>
-                <span><i className="vc-punkt" aria-hidden="true" />KI-Assistent · antwortet sofort</span>
+                <span><i className="vc-punkt" aria-hidden="true" />Digitaler Empfang · KI-gestützt</span>
               </div>
               <button type="button" className="vc-icon" onClick={schliessen} aria-label="Chat schließen">
                 <X size={20} />
@@ -479,7 +518,7 @@ export default function Concierge() {
                 ))}
 
                 {laeuft && nachrichten.at(-1)?.text === '' && (
-                  <div className="vc-msg vc-msg--assistent vc-tippt" aria-label="Assistent schreibt"><i /><i /><i /></div>
+                  <div className="vc-msg vc-msg--assistent vc-tippt" aria-label="Concierge schreibt"><i /><i /><i /></div>
                 )}
 
                 {karte && (
@@ -499,9 +538,9 @@ export default function Concierge() {
 
                 {sprache === 'einwilligung' && (
                   <div className="vc-karte">
-                    <strong className="vc-karte__titel"><PhoneCall size={16} /> Mit dem Assistenten sprechen</strong>
+                    <strong className="vc-karte__titel"><PhoneCall size={16} /> Lieber sprechen statt tippen?</strong>
                     <p>
-                      Du sprichst mit einer KI, nicht mit einem Menschen. Dafür braucht dein Browser Zugriff aufs Mikrofon.
+                      Gern! Kurz vorab: Am Apparat ist der digitale Empfang, kein Mensch aus dem Team. Dafür braucht dein Browser Zugriff aufs Mikrofon.
                       Deine Sprache wird zur Verarbeitung an OpenAI (USA) übertragen und als Text-Protokoll bei uns gespeichert,
                       damit das Team deine Anfrage bearbeiten kann. Aufnahmen speichern wir nicht.
                     </p>
@@ -546,7 +585,7 @@ export default function Concierge() {
                   disabled={sprache === 'verbinde' || laeuft}
                   onClick={() => setSprache(sprache === 'einwilligung' ? null : 'einwilligung')}
                 >
-                  <PhoneCall size={18} /> {sprache === 'verbinde' ? 'Mikrofon wird geprüft …' : 'Assistent anrufen'}
+                  <PhoneCall size={18} /> {sprache === 'verbinde' ? 'Mikrofon wird geprüft …' : 'Concierge anrufen'}
                 </button>
               )
             )}
@@ -566,37 +605,59 @@ export default function Concierge() {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); senden(eingabe) }
                 }}
-                aria-label="Nachricht an den Assistenten"
+                aria-label="Nachricht an den Concierge"
               />
               <button type="submit" className="vc-senden" disabled={!eingabe.trim() || laeuft || !aktiv} aria-label="Senden">
                 <ArrowUp size={20} />
               </button>
             </form>
             <p className="vc-fuss">
-              KI-Assistent – Antworten können Fehler enthalten und sind unverbindlich. Preise und Termine bestätigt dir das Team.{' '}
+              Digitaler Empfang, KI-gestützt – meine Antworten sind unverbindlich und können mal danebenliegen. Preise und Zusagen kommen immer vom Team.{' '}
               <a href="/datenschutz#concierge">Datenschutz</a>
             </p>
           </motion.section>
         )}
       </AnimatePresence>
 
-      {!offen && blase && (
-        <div className="vc-blase" role="status">
-          <button type="button" className="vc-blase__text" onClick={oeffnen}>
-            <strong>VIDEKO Concierge</strong>
-            <span>{gruss}</span>
-          </button>
-          <button type="button" className="vc-blase__zu" onClick={() => setBlase(false)} aria-label="Begrüßung ausblenden">
-            <X size={16} />
-          </button>
-        </div>
-      )}
+      <AnimatePresence>
+        {!offen && blase && (
+          <motion.div
+            key="blase"
+            className="vc-blase"
+            role="status"
+            onMouseEnter={() => { blaseHoverRef.current = true }}
+            onMouseLeave={() => { blaseHoverRef.current = false }}
+            initial={wenigBewegung ? { opacity: 0 } : { opacity: 0, y: 14, scale: 0.97, filter: 'blur(4px)' }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+            exit={wenigBewegung ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.98, transition: { duration: 0.25 } }}
+            transition={wenigBewegung ? { duration: 0.2 } : { duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <button type="button" className="vc-blase__text" onClick={oeffnen}>
+              <strong>Willkommen bei VIDEKO <span aria-hidden="true">👋</span></strong>
+              <span>Frag mich alles zu Küche und Studio. Ich beiße nicht – aber freie Termine finde ich ziemlich schnell.</span>
+            </button>
+            <button type="button" className="vc-blase__zu" onClick={blaseZu} aria-label="Begrüßung ausblenden">
+              <X size={15} />
+            </button>
+            <div className="vc-blase__aktionen">
+              <button type="button" className="vc-blase__aktion" onClick={oeffnen}>Frage stellen</button>
+              <button
+                type="button"
+                className="vc-blase__aktion vc-blase__aktion--gold"
+                onClick={() => { oeffnen(); chip(CHIPS.find((c) => c.karte === 'termin')) }}
+              >
+                <CalendarDays size={14} /> Termin finden
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <motion.button
         type="button"
-        className={`vc-start${offen ? ' vc-start--offen' : ''}`}
+        className={`vc-start${offen ? ' vc-start--offen' : ''}${blase && !offen ? ' vc-start--ruft' : ''}`}
         onClick={() => (offen ? schliessen() : oeffnen())}
-        aria-label={offen ? 'Concierge schließen' : 'VIDEKO Concierge öffnen – KI-Assistent'}
+        aria-label={offen ? 'Concierge schließen' : 'VIDEKO Concierge öffnen – digitaler Empfang'}
         aria-expanded={offen}
         whileTap={{ scale: 0.94 }}
       >
@@ -611,7 +672,7 @@ export default function Concierge() {
             </motion.span>
           )}
         </AnimatePresence>
-        {!offen && <span className="vc-start__label">Fragen? Concierge</span>}
+        {!offen && <span className="vc-start__label">Frag den Concierge</span>}
       </motion.button>
     </>
   )

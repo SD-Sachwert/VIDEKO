@@ -108,7 +108,7 @@ export async function chat(nachricht, onEreignis, signal) {
   })
   if (!res.ok || !res.body) {
     await json(res)
-    throw new Error('Keine Antwort erhalten.')
+    throw new Error('Da ist gerade nichts bei mir angekommen. Magst du es noch mal versuchen?')
   }
   const reader = res.body.getReader()
   const dec = new TextDecoder()
