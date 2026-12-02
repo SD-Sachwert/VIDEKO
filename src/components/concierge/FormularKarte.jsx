@@ -22,6 +22,8 @@ export function FormularKarte({ art, vorbelegt = {}, termineVorab, kalender, ter
     email: vorbelegt.email || '',
     rueckruf_wunsch: vorbelegt.rueckruf_wunsch || '',
     thema: vorbelegt.thema || '',
+    budget: vorbelegt.budget || '',
+    lieferzeitraum: vorbelegt.lieferzeitraum || '',
     nachricht: '',
     wunschtermin: '',
     website: '', // Honeypot – bleibt für Menschen unsichtbar
@@ -177,6 +179,19 @@ export function FormularKarte({ art, vorbelegt = {}, termineVorab, kalender, ter
         <span>Worum geht es? (optional)</span>
         <input value={f.thema} onChange={set('thema')} placeholder="z. B. neue Küche, Umbau, Innenausbau" maxLength={200} />
       </label>
+
+      {art !== 'rueckruf' && (
+        <>
+          <label className="vc-feld">
+            <span>Budgetrahmen (optional)</span>
+            <input value={f.budget} onChange={set('budget')} placeholder="z. B. 25.000–35.000 €" maxLength={120} />
+          </label>
+          <label className="vc-feld">
+            <span>Wann soll die Küche kommen? (optional)</span>
+            <input value={f.lieferzeitraum} onChange={set('lieferzeitraum')} placeholder="z. B. Frühjahr 2027" maxLength={120} />
+          </label>
+        </>
+      )}
 
       <input className="vc-honig" tabIndex={-1} autoComplete="off" value={f.website} onChange={set('website')} aria-hidden="true" name="website" />
 

@@ -87,11 +87,11 @@ export const starteSprache = () =>
     body: JSON.stringify({ sitzung: sitzung(), seite: seite() }),
   }).then(json)
 
-export const beendeSprache = (transkript, dauer) =>
+export const beendeSprache = (transkript, dauer, verbrauch) =>
   fetch(`${BASIS}/voice-ende`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sitzung: sitzung(), transkript, dauer }),
+    body: JSON.stringify({ sitzung: sitzung(), transkript, dauer, verbrauch }),
     keepalive: true,
   }).catch(() => {})
 

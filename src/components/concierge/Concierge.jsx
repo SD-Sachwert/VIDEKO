@@ -366,7 +366,7 @@ export default function Concierge() {
     amEndeRef.current = true
     // Nur das bestätigen, was der Server sagt – nie eine Buchung vortäuschen.
     const text = ergebnis?.hinweis
-      || (ergebnis?.gebucht ? 'Dein Termin ist eingetragen.' : 'Danke, deine Anfrage ist angekommen. Das Team meldet sich bei dir.')
+      || (ergebnis?.gebucht ? 'Dein Termin ist eingetragen.' : ergebnis?.vorgemerkt ? 'Dein Wunschtermin ist vorgemerkt, aber noch nicht fest. Das Team bestätigt ihn dir.' : 'Danke, deine Anfrage ist angekommen. Das Team meldet sich bei dir.')
     setNachrichten((n) => [...n, { id: neueId(), rolle: 'assistent', text, bestaetigt: true }])
   }
 

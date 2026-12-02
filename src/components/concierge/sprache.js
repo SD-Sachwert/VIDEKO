@@ -40,6 +40,8 @@ function mikroFehlerText(err) {
     case 'NotFoundError':
     case 'DevicesNotFoundError':
       return 'Ich finde kein Mikrofon. Schließ eins an (oder ein Headset) und versuch es noch mal – oder schreib mir einfach.'
+    case 'OverconstrainedError':
+      return 'Das gewählte Mikrofon ist nicht mehr verfügbar. Wähl ein anderes aus oder versuch es noch mal.'
     case 'NotReadableError':
     case 'TrackStartError':
     case 'AbortError':
@@ -179,6 +181,19 @@ export async function sprachGespraech({ onZustand, onTranskript, onWerkzeug, onE
   let start = Date.now()
 
   const transkript = []
+  // Echter Verbrauch aus den response.done-Ereignissen (für die Kostenrechnung im Cockpit).
+  const verbrauch = { text_ein: 0, audio_ein: 0, cache_text: 0, cache_audio: 0, text_aus: 0, audio_aus: 0, antworten: 0 }
+  const zaehle = (u) => {
+    if (!u) return
+    const i = u.input_token_details || {}, o = u.output_token_details || {}, c = i.cached_tokens_details || {}
+    verbrauch.text_ein += i.text_tokens || 0
+    verbrauch.audio_ein += i.audio_tokens || 0
+    verbrauch.cache_text += c.text_tokens || 0
+    verbrauch.cache_audio += c.audio_tokens || 0
+    verbrauch.text_aus += o.text_tokens || 0
+    verbrauch.audio_aus += o.audio_tokens || 0
+    verbrauch.antworten += 1
+  }
   const erledigteCalls = new Set()
   let antwortLaeuft = false
   let responseNachDone = false
@@ -259,6 +274,7 @@ export async function sprachGespraech({ onZustand, onTranskript, onWerkzeug, onE
         break
       case 'response.done': {
         antwortLaeuft = false
+        zaehle(e.response?.usage)
         for (const item of e.response?.output || []) {
           if (item?.type === 'function_call') werkzeug(item.name, item.call_id, item.arguments)
         }
@@ -296,7 +312,7 @@ export async function sprachGespraech({ onZustand, onTranskript, onWerkzeug, onE
     try { pc.close() } catch { /* egal */ }
     audio.srcObject = null
     melde({ verbindung: 'getrennt', sprecher: 'hoert' })
-    beendeSprache(transkript, Math.round((Date.now() - start) / 1000))
+    beendeSprache(transkript, Math.round((Date.now() - start) / 1000), verbrauch.antworten ? verbrauch : null)
     onEnde?.(grund, meldung)
   }
 
