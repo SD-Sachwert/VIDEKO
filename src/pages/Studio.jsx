@@ -67,7 +67,8 @@ export default function Studio() {
             <span className="kicker kicker--gold">Studio Würzburg</span>
             <h1 className="pagehero__title">Küchenstudio Würzburg.<br /><span className="grad">Mehr als nur ansehen.</span></h1>
             <p className="pagehero__lead">
-              Unsere Ausstellung in Würzburg befindet sich noch im Aufbau. Persönliche
+              Unsere Ausstellung in Würzburg befindet sich noch im Aufbau – geplant sind
+              rund 600 m² Ausstellungsfläche mit Küchenwelten zum Durchgehen. Persönliche
               Küchenberatung und Planung sind bereits jetzt nach Terminvereinbarung
               möglich. Die offizielle Ausstellungseröffnung ist für den
               {BRAND.plannedOpeningLabel} geplant.

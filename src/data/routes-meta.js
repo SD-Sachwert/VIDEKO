@@ -128,7 +128,7 @@ const ALLE_STATISCHEN_ROUTEN = [
   },
   {
     path: '/studio',
-    lastModified: '2026-11-26',
+    lastModified: '2026-12-02',
     title: 'Küchenstudio Würzburg – Hertzstraße 4 | VIDEKO Küchen',
     description:
       'VIDEKO Küchenstudio Würzburg: Schüller, next125, IMPULS und nobilia. Beratung nach Termin; Ausstellungseröffnung am 1. März 2027 geplant.',
