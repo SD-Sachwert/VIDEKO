@@ -13,10 +13,10 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { ArrowDown, ArrowUp, CalendarDays, ChevronDown, Mic, MicOff, PhoneCall, PhoneOff, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, CalendarDays, ChevronDown, Mic, MicOff, Paperclip, PhoneCall, PhoneOff, X } from 'lucide-react'
 import { useLenis } from 'lenis/react'
 import logo from '../../assets/brand/logo-web-auf-dunkel.webp'
-import { chat, ladeConfig, ladeTermine } from './api.js'
+import { chat, ladeConfig, ladeTermine, sendeDatei, zaehle } from './api.js'
 import { FormularKarte } from './FormularKarte.jsx'
 import './concierge.css'
 
@@ -207,6 +207,7 @@ export default function Concierge() {
   const karteRef = useRef(null)
   const eingabeRef = useRef(null)
   const abortRef = useRef(null)
+  const dateiRef = useRef(null)
   const offenRef = useRef(offen)
   const amEndeRef = useRef(true)
   const lenis = useLenis()
@@ -252,6 +253,7 @@ export default function Concierge() {
       merkeBlase({ gezeigt: Date.now() })
       setBlasenText(waehleBlase(config.blasenTexte))
       setBlase(true)
+      if (config.statistik) zaehle('blase_gezeigt')
     }, config.autoOeffnen.verzoegerungMs)
     return () => clearTimeout(t)
   }, [autoErledigt, config])
@@ -267,6 +269,7 @@ export default function Concierge() {
   const oeffnen = () => {
     if (blase) merkeBlase({ ruhe: Date.now() })
     setOeffnenArt('klick'); setBlase(false); setAutoErledigt(true); setOffen(true)
+    if (config?.statistik) zaehle('geoeffnet')
   }
   const blaseZu = () => { merkeBlase({ ruhe: Date.now() }); setBlase(false) }
   const schliessen = () => { setOffen(false); setBlase(false) }
@@ -400,6 +403,29 @@ export default function Concierge() {
       setNachrichten((n) => n.filter((m) => m.id !== antwortId || m.text))
     }
   }, [laeuft])
+
+  // Datei an den Concierge: Besucher-Zeile mit Dateinamen, Antwort kommt vom Server
+  // (Claude hat die Datei angesehen). Fehler werden ehrlich angezeigt.
+  const dateiGewaehlt = async (e) => {
+    const datei = e.target.files?.[0]
+    e.target.value = ''
+    if (!datei || laeuft) return
+    setKarte(null)
+    amEndeRef.current = true
+    const antwortId = neueId()
+    setNachrichten((n) => [...n, { id: neueId(), rolle: 'besucher', text: `📎 ${datei.name}` }, { id: antwortId, rolle: 'assistent', text: '' }])
+    setLaeuft(true)
+    const aendere = (f) => setNachrichten((n) => n.map((m) => (m.id === antwortId ? f(m) : m)))
+    try {
+      const d = await sendeDatei(datei)
+      aendere((m) => ({ ...m, text: d.antwort || 'Danke, die Datei ist angekommen. Das Team sieht sie sich an.' }))
+    } catch (err) {
+      aendere((m) => ({ ...m, fehler: true, text: err.message }))
+    } finally {
+      setLaeuft(false)
+    }
+  }
+  const uploadAn = Boolean(config?.upload?.aktiv)
 
   const chip = (c) => {
     if (c.karte) {
@@ -616,12 +642,34 @@ export default function Concierge() {
                 }}
                 aria-label="Nachricht an den Concierge"
               />
+              {uploadAn && (
+                <>
+                  <input
+                    ref={dateiRef}
+                    type="file"
+                    accept="application/pdf,image/jpeg,image/png,image/webp"
+                    hidden
+                    onChange={dateiGewaehlt}
+                  />
+                  <button
+                    type="button"
+                    className="vc-anhang"
+                    disabled={laeuft || !aktiv || Boolean(imGespraech)}
+                    onClick={() => dateiRef.current?.click()}
+                    aria-label={`Grundriss, Foto oder PDF anhängen (max. ${config.upload.maxMb} MB)`}
+                    title={`Grundriss, Foto oder PDF anhängen (max. ${config.upload.maxMb} MB)`}
+                  >
+                    <Paperclip size={18} />
+                  </button>
+                </>
+              )}
               <button type="submit" className="vc-senden" disabled={!eingabe.trim() || laeuft || !aktiv} aria-label="Senden">
                 <ArrowUp size={20} />
               </button>
             </form>
             <p className="vc-fuss">
               Digitaler Empfang, KI-gestützt – meine Antworten sind unverbindlich und können mal danebenliegen. Preise und Zusagen kommen immer vom Team.{' '}
+              {uploadAn && 'Hochgeladene Dateien sieht nur das VIDEKO-Team; sie werden automatisch gelöscht. '}
               <a href="/datenschutz#concierge">Datenschutz</a>
             </p>
           </motion.section>

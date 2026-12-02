@@ -129,3 +129,52 @@ export async function chat(nachricht, onEreignis, signal) {
     try { onEreignis(JSON.parse(puffer)) } catch { /* ignorieren */ }
   }
 }
+
+/**
+ * Bilder vor dem Hochladen verkleinern (längste Kante max. 2400 px, JPEG).
+ * Spart Upload-Zeit und hält das Server-Limit ein. PDFs bleiben unverändert.
+ * Klappt das Verkleinern nicht, geht das Original raus — der Server prüft die Größe.
+ */
+async function verkleinere(datei) {
+  if (!/^image\/(jpeg|png|webp)$/.test(datei.type) || typeof createImageBitmap !== 'function') return datei
+  try {
+    const bild = await createImageBitmap(datei)
+    const max = 2400
+    const f = Math.min(1, max / Math.max(bild.width, bild.height))
+    if (f === 1 && datei.size < 1.5 * 1024 * 1024) { bild.close?.(); return datei }
+    const c = document.createElement('canvas')
+    c.width = Math.round(bild.width * f)
+    c.height = Math.round(bild.height * f)
+    c.getContext('2d').drawImage(bild, 0, 0, c.width, c.height)
+    bild.close?.()
+    const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.85))
+    if (!blob || blob.size >= datei.size) return datei
+    return new File([blob], datei.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' })
+  } catch {
+    return datei
+  }
+}
+
+/** Datei (PDF, Foto, Skizze, Grundriss) an den Concierge schicken. Antwort: {antwort, dateiId} */
+export async function sendeDatei(datei) {
+  const fertig = await verkleinere(datei)
+  const form = new FormData()
+  form.append('sitzung', sitzung())
+  form.append('seite', seite())
+  form.append('datei', fertig, fertig.name)
+  return fetch(`${BASIS}/datei`, { method: 'POST', body: form }).then(json)
+}
+
+// Anonyme Tageszähler (nur wenn im Cockpit eingeschaltet): kein Cookie, keine ID,
+// kein Speicher im Browser — je Seitenaufruf höchstens einmal je Ereignis.
+const gezaehlt = new Set()
+export function zaehle(ereignis) {
+  if (gezaehlt.has(ereignis)) return
+  gezaehlt.add(ereignis)
+  fetch(`${BASIS}/ereignis`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ereignis }),
+    keepalive: true,
+  }).catch(() => { /* Zählung ist nie wichtiger als die Seite */ })
+}
