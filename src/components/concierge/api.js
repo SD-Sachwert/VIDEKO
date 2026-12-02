@@ -35,8 +35,43 @@ async function json(res) {
   return d
 }
 
-export const ladeConfig = () => fetch(`${BASIS}/config`).then(json)
-export const ladeTermine = () => fetch(`${BASIS}/termine`).then(json)
+const CONFIG_KEY = 'videko-concierge-config'
+const CONFIG_TTL = 10 * 60 * 1000
+
+/**
+ * Konfiguration mit robusten Defaults – das alte Backend liefert
+ * autoOeffnen/terminArten/sprachMaxSekunden noch nicht.
+ */
+export function normalisiereConfig(c = {}) {
+  const auto = c.autoOeffnen || {}
+  const ms = Number(auto.verzoegerungMs)
+  const arten = Array.isArray(c.terminArten)
+    ? c.terminArten.filter((a) => a && typeof a.key === 'string' && a.key && typeof a.label === 'string')
+    : []
+  return {
+    ...c,
+    autoOeffnen: {
+      aktiv: auto.aktiv !== false,
+      verzoegerungMs: Number.isFinite(ms) && ms >= 0 ? Math.min(ms, 60000) : 1500,
+    },
+    terminArten: arten.length ? arten : null,
+  }
+}
+
+/** Config einmal je Tab laden (sessionStorage, 10 min), damit nicht jede Seite fragt. */
+export async function ladeConfig() {
+  try {
+    const c = JSON.parse(sessionStorage.getItem(CONFIG_KEY) || 'null')
+    if (c && Date.now() - c.zeit < CONFIG_TTL && c.daten) return normalisiereConfig(c.daten)
+  } catch { /* Storage gesperrt */ }
+  const daten = await fetch(`${BASIS}/config`).then(json)
+  try { sessionStorage.setItem(CONFIG_KEY, JSON.stringify({ zeit: Date.now(), daten })) } catch { /* egal */ }
+  return normalisiereConfig(daten)
+}
+
+/** Freie Termine je Terminart. Antwort: {kalender_verbunden, termine:[{start,ende,label}], fehler?} */
+export const ladeTermine = (art) =>
+  fetch(`${BASIS}/termine${art ? `?art=${encodeURIComponent(art)}` : ''}`).then(json)
 
 export const sendeAnfrage = (daten) =>
   fetch(`${BASIS}/anfrage`, {

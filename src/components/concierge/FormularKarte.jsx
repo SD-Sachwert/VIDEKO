@@ -6,7 +6,16 @@ import { ladeTermine, sendeAnfrage } from './api.js'
 
 const TITEL = { rueckruf: 'Rückruf anfragen', termin: 'Beratungstermin', anfrage: 'Anfrage ans Team' }
 
-export function FormularKarte({ art, vorbelegt = {}, termineVorab, kalender, onFertig, onAbbrechen }) {
+/** Termin-Antwort (Array aus dem Chat oder {kalender_verbunden, termine, fehler}) vereinheitlichen. */
+function termineAus(d) {
+  if (Array.isArray(d)) return { status: d.length ? 'ok' : 'ohne', liste: d, verbunden: d.length > 0 }
+  if (!d || typeof d !== 'object') return null
+  const liste = Array.isArray(d.termine) ? d.termine.filter((t) => t?.start && t?.label) : []
+  if (d.fehler || !d.kalender_verbunden) return { status: 'ohne', liste: [], verbunden: false, kalenderFehler: Boolean(d.fehler) }
+  return { status: liste.length ? 'ok' : 'ohne', liste, verbunden: true }
+}
+
+export function FormularKarte({ art, vorbelegt = {}, termineVorab, kalender, terminArten, onFertig, onAbbrechen }) {
   const [f, setF] = useState({
     name: vorbelegt.name || '',
     telefon: vorbelegt.telefon || '',
@@ -17,28 +26,46 @@ export function FormularKarte({ art, vorbelegt = {}, termineVorab, kalender, onF
     wunschtermin: '',
     website: '', // Honeypot – bleibt für Menschen unsichtbar
   })
-  const [slot, setSlot] = useState(vorbelegt.slot?.start || '')
+  const arten = Array.isArray(terminArten) && terminArten.length ? terminArten : null
+  const [terminArt, setTerminArt] = useState(() => {
+    if (!arten) return vorbelegt.termin_art || ''
+    return arten.some((a) => a.key === vorbelegt.termin_art) ? vorbelegt.termin_art : arten[0].key
+  })
+  const [slot, setSlot] = useState(vorbelegt.slot_start || vorbelegt.slot?.start || '')
   const ohneKalender = kalender === false
-  const [termine, setTermine] = useState(termineVorab?.length ? termineVorab : ohneKalender ? [] : null)
-  const [kalenderLive, setKalenderLive] = useState(termineVorab?.length ? true : ohneKalender ? false : null)
+  // null = lädt; {status:'ok'|'ohne', liste, verbunden}
+  const [termine, setTermine] = useState(() => termineAus(termineVorab) || (ohneKalender ? { status: 'ohne', liste: [], verbunden: false } : null))
+  const [ladeZaehler, setLadeZaehler] = useState(0) // erzwingt Neuladen (Wechsel, 409)
   const [einwilligung, setEinwilligung] = useState(false)
   const [sendet, setSendet] = useState(false)
   const [fehler, setFehler] = useState('')
+  const [hinweis, setHinweis] = useState('')
 
   useEffect(() => {
-    if (art !== 'termin' || termine) return
+    if (art !== 'termin' || ohneKalender) return
+    if (ladeZaehler === 0 && termine) return // Vorab-Slots aus Chat/Sprache nutzen
     let ab = false
-    ladeTermine()
-      .then((d) => { if (!ab) { setKalenderLive(Boolean(d.kalender_verbunden)); setTermine(d.termine || []) } })
-      .catch(() => { if (!ab) { setKalenderLive(false); setTermine([]) } })
+    ladeTermine(terminArt || undefined)
+      .then((d) => { if (!ab) setTermine(termineAus(d) || { status: 'ohne', liste: [], verbunden: false }) })
+      .catch(() => { if (!ab) setTermine({ status: 'ohne', liste: [], verbunden: false, kalenderFehler: true }) })
     return () => { ab = true }
-  }, [art, termine])
+    // termine bewusst nicht als Abhängigkeit: nur Art-Wechsel/Neuladen lösen aus.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [art, terminArt, ladeZaehler, ohneKalender])
+
+  const neuLaden = () => { setTermine(null); setSlot(''); setLadeZaehler((z) => z + 1) }
+  const artWechseln = (e) => {
+    setTerminArt(e.target.value)
+    setHinweis('')
+    neuLaden()
+  }
 
   const set = (k) => (e) => setF((alt) => ({ ...alt, [k]: e.target.value }))
 
   const absenden = async (e) => {
     e.preventDefault()
     setFehler('')
+    setHinweis('')
     if (!einwilligung) { setFehler('Bitte bestätige kurz die Einwilligung.'); return }
     setSendet(true)
     try {
@@ -46,20 +73,26 @@ export function FormularKarte({ art, vorbelegt = {}, termineVorab, kalender, onF
         art,
         ...f,
         slot_start: art === 'termin' && slot ? slot : undefined,
+        termin_art: art === 'termin' && terminArt ? terminArt : undefined,
         zusammenfassung: vorbelegt.zusammenfassung,
         einwilligung: true,
       })
+      if (d && d.ok === false) throw Object.assign(new Error(d.fehler || 'Das hat gerade nicht geklappt.'), { daten: d })
       onFertig(d)
     } catch (err) {
-      setFehler(err.message)
-      if (err.daten?.slotVergeben) {
-        setSlot('')
-        setTermine(null) // neu laden
+      if (err.daten?.slotVergeben || err.status === 409) {
+        setHinweis(err.message || 'Dieser Termin ist gerade vergeben worden. Hier sind die aktuellen freien Termine.')
+        neuLaden()
+      } else {
+        setFehler(err.message)
       }
     } finally {
       setSendet(false)
     }
   }
+
+  const artInfo = arten?.find((a) => a.key === terminArt)
+  const mitSlots = termine?.status === 'ok'
 
   return (
     <form className="vc-karte" onSubmit={absenden} noValidate>
@@ -89,35 +122,53 @@ export function FormularKarte({ art, vorbelegt = {}, termineVorab, kalender, onF
         </label>
       )}
 
+      {art === 'termin' && arten && (
+        <label className="vc-feld">
+          <span>Art des Termins</span>
+          <select value={terminArt} onChange={artWechseln} disabled={sendet}>
+            {arten.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
+          </select>
+          {artInfo && (artInfo.dauerMin || artInfo.ort) && (
+            <small className="vc-leise">
+              {[artInfo.dauerMin ? `ca. ${artInfo.dauerMin} Min.` : '', artInfo.ort || ''].filter(Boolean).join(' · ')}
+            </small>
+          )}
+        </label>
+      )}
+
       {art === 'termin' && (
         <div className="vc-feld">
-          <span>Termin im Studio</span>
+          <span>{mitSlots ? 'Freie Termine' : 'Wunschtermin'}</span>
+          {hinweis && <p className="vc-hinweis" role="status">{hinweis}</p>}
           {termine === null ? (
             <p className="vc-leise">Freie Termine werden geladen …</p>
-          ) : kalenderLive && termine.length ? (
-            <div className="vc-slots">
-              {termine.slice(0, 12).map((t) => (
-                <button
-                  key={t.start}
-                  type="button"
-                  className={`vc-slot${slot === t.start ? ' vc-slot--aktiv' : ''}`}
-                  onClick={() => setSlot(slot === t.start ? '' : t.start)}
-                  aria-pressed={slot === t.start}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
+          ) : mitSlots ? (
+            <>
+              <div className="vc-slots" role="group" aria-label="Freie Termine">
+                {termine.liste.slice(0, 12).map((t) => (
+                  <button
+                    key={t.start}
+                    type="button"
+                    className={`vc-slot${slot === t.start ? ' vc-slot--aktiv' : ''}`}
+                    onClick={() => setSlot(slot === t.start ? '' : t.start)}
+                    aria-pressed={slot === t.start}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              {!slot && (
+                <input value={f.wunschtermin} onChange={set('wunschtermin')} placeholder="… oder Wunschtermin eintragen" maxLength={200} />
+              )}
+            </>
           ) : (
             <>
               <input value={f.wunschtermin} onChange={set('wunschtermin')} placeholder="Dein Wunschtermin, z. B. Samstagvormittag" maxLength={200} />
               <p className="vc-leise">
-                {kalenderLive ? 'Gerade sind keine freien Termine online.' : 'Der Online-Kalender ist noch nicht verbunden.'} Das Team bestätigt dir den Termin persönlich.
+                {termine.verbunden ? 'Gerade sind keine freien Termine online. ' : termine.kalenderFehler ? 'Die freien Termine lassen sich gerade nicht abrufen. ' : ''}
+                Das Team bestätigt dir den Termin.
               </p>
             </>
-          )}
-          {kalenderLive && termine?.length > 0 && !slot && (
-            <input value={f.wunschtermin} onChange={set('wunschtermin')} placeholder="… oder Wunschtermin eintragen" maxLength={200} />
           )}
         </div>
       )}

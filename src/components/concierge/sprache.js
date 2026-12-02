@@ -1,83 +1,393 @@
 // Echtes Sprachgespräch im Browser über die OpenAI Realtime API (WebRTC).
-// Das Studio stellt ein kurzlebiges Sitzungstoken aus (120 s gültig); der
-// eigentliche OpenAI-Schlüssel verlässt nie den Server.
+// Das Studio stellt ein kurzlebiges Sitzungstoken aus; der eigentliche
+// OpenAI-Schlüssel verlässt nie den Server.
+//
+// Ablauf: erst Mikrofon prüfen und freigeben lassen (kostet nichts), dann
+// Sitzung holen. So verbrennt eine verweigerte Freigabe keine Sitzung.
 import { beendeSprache, starteSprache } from './api.js'
 
-export async function sprachGespraech({ onStatus, onTranskript, onEnde }) {
-  const { token, modell, maxSekunden } = await starteSprache()
+const GERAET_KEY = 'videko-concierge-mikro'
+const PEGEL_SCHWELLE = 0.06 // 0..1, ab hier gilt "du wirst gehört"
+const STILLE_HINWEIS_MS = 8000
+const TRENN_GNADE_MS = 3000
+
+const istIOS = () =>
+  typeof navigator !== 'undefined' &&
+  (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+
+function sprachFehler(text, code) {
+  const e = new Error(text)
+  e.code = code
+  return e
+}
+
+/** null = alles da, sonst eine verständliche deutsche Meldung. */
+export function pruefeSprachUnterstuetzung() {
+  if (typeof window === 'undefined') return 'Sprachgespräche gehen nur im Browser.'
+  if (!window.isSecureContext) return 'Sprachgespräche funktionieren nur über eine sichere Verbindung (https). Schreib mir gern stattdessen.'
+  if (!navigator.mediaDevices?.getUserMedia) return 'Dein Browser erlaubt hier keinen Mikrofonzugriff. Probier es in einem aktuellen Chrome, Safari, Edge oder Firefox – oder schreib mir einfach.'
+  if (typeof window.RTCPeerConnection !== 'function') return 'Dein Browser unterstützt keine Sprachverbindungen (WebRTC). Probier einen aktuellen Browser – oder schreib mir einfach.'
+  return null
+}
+
+function mikroFehlerText(err) {
+  switch (err?.name) {
+    case 'NotAllowedError':
+    case 'SecurityError':
+      return istIOS()
+        ? 'Der Mikrofonzugriff ist gesperrt. Erlaub ihn unter Einstellungen → Safari → Mikrofon (oder über „aA“ in der Adressleiste → Website-Einstellungen → Mikrofon → Erlauben) und lade die Seite neu.'
+        : 'Der Mikrofonzugriff ist gesperrt. Klick links in der Adressleiste auf das Schloss-Symbol → Mikrofon → Zulassen und lade die Seite neu.'
+    case 'NotFoundError':
+    case 'DevicesNotFoundError':
+      return 'Ich finde kein Mikrofon. Schließ eins an (oder ein Headset) und versuch es noch mal – oder schreib mir einfach.'
+    case 'NotReadableError':
+    case 'TrackStartError':
+    case 'AbortError':
+      return 'Dein Mikrofon ist gerade von einer anderen App belegt (z. B. Teams, Zoom). Schließ sie und versuch es noch mal.'
+    default:
+      return 'Das Mikrofon ließ sich nicht starten. Schreib mir gern stattdessen.'
+  }
+}
+
+const gemerktesGeraet = () => { try { return localStorage.getItem(GERAET_KEY) || '' } catch { return '' } }
+const merkeGeraet = (id) => { try { if (id) localStorage.setItem(GERAET_KEY, id); else localStorage.removeItem(GERAET_KEY) } catch { /* egal */ } }
+
+function audioRegeln(geraetId) {
+  return {
+    audio: {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+      deviceId: geraetId ? { exact: geraetId } : undefined,
+    },
+  }
+}
+
+/** Mikrofon holen; fällt bei verschwundenem Gerät auf den Standard zurück. */
+async function holeMikro(geraetId) {
+  try {
+    return await navigator.mediaDevices.getUserMedia(audioRegeln(geraetId))
+  } catch (err) {
+    if (geraetId && (err?.name === 'OverconstrainedError' || err?.name === 'NotFoundError')) {
+      merkeGeraet('')
+      try { return await navigator.mediaDevices.getUserMedia(audioRegeln('')) } catch (err2) { throw sprachFehler(mikroFehlerText(err2), err2?.name) }
+    }
+    throw sprachFehler(mikroFehlerText(err), err?.name)
+  }
+}
+
+async function listeMikros() {
+  try {
+    const alle = await navigator.mediaDevices.enumerateDevices()
+    return alle
+      .filter((d) => d.kind === 'audioinput' && d.deviceId)
+      .map((d, i) => ({ id: d.deviceId, label: d.label || `Mikrofon ${i + 1}` }))
+  } catch { return [] }
+}
+
+/** RMS-Pegel 0..1 eines AnalyserNodes. */
+function messer(ctx, stream) {
+  const quelle = ctx.createMediaStreamSource(stream)
+  const an = ctx.createAnalyser()
+  an.fftSize = 512
+  an.smoothingTimeConstant = 0.6
+  quelle.connect(an)
+  const daten = new Uint8Array(an.fftSize)
+  return {
+    pegel() {
+      an.getByteTimeDomainData(daten)
+      let summe = 0
+      for (let i = 0; i < daten.length; i++) { const v = (daten[i] - 128) / 128; summe += v * v }
+      return Math.min(1, Math.sqrt(summe / daten.length) * 4)
+    },
+    trennen() { try { quelle.disconnect(); an.disconnect() } catch { /* egal */ } },
+  }
+}
+
+/**
+ * Startet das Gespräch.
+ * onZustand({verbindung, mikro, sprecher, hinweisStille, geraete, geraetId})
+ * onTranskript({rolle, text})
+ * onWerkzeug(name, args) → Promise<object>  (Ergebnis geht als function_call_output zurück)
+ * onEnde(grund, meldung?)
+ */
+export async function sprachGespraech({ onZustand, onTranskript, onWerkzeug, onEnde }) {
+  const fehlt = pruefeSprachUnterstuetzung()
+  if (fehlt) throw sprachFehler(fehlt, 'unsupported')
+
+  // 1) Mikrofon – vor der (kostenpflichtigen) Sitzung.
+  let mikro = await holeMikro(gemerktesGeraet())
+  let track = mikro.getAudioTracks()[0]
+  let geraete = await listeMikros() // erst nach der Freigabe mit Namen
+  let geraetId = track?.getSettings?.().deviceId || ''
+
+  const Ctx = window.AudioContext || window.webkitAudioContext
+  let ctx = null
+  let mikroMesser = null
+  let kiMesser = null
+  try {
+    ctx = new Ctx()
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+    mikroMesser = messer(ctx, mikro)
+  } catch { ctx = null }
+
+  const zustand = {
+    verbindung: 'verbinde',
+    mikro: 'erlaubt',
+    sprecher: 'hoert',
+    hinweisStille: false,
+    geraete,
+    geraetId,
+  }
+  const melde = (aenderung) => { Object.assign(zustand, aenderung); onZustand?.({ ...zustand }) }
+  melde({})
+
+  const stopMikro = () => { mikro?.getTracks().forEach((t) => t.stop()) }
+  const aufraeumenVorVerbindung = () => {
+    stopMikro()
+    mikroMesser?.trennen()
+    ctx?.close().catch(() => {})
+  }
+
+  // 2) Sitzung beim Studio holen.
+  let sitzung
+  try {
+    sitzung = await starteSprache()
+  } catch (err) {
+    aufraeumenVorVerbindung()
+    throw err
+  }
+  const { token, modell } = sitzung
+  const maxSekunden = Number(sitzung.maxSekunden) > 0 ? Number(sitzung.maxSekunden) : 300
 
   const pc = new RTCPeerConnection()
   const audio = document.createElement('audio')
   audio.autoplay = true
-  pc.ontrack = (e) => { audio.srcObject = e.streams[0] }
-
-  let mikro
-  try {
-    mikro = await navigator.mediaDevices.getUserMedia({ audio: true })
-  } catch {
-    pc.close()
-    throw new Error('Ohne Mikrofon-Freigabe geht das Sprachgespräch leider nicht. Du kannst mir aber gern schreiben.')
+  audio.setAttribute('playsinline', '')
+  pc.ontrack = (e) => {
+    const stream = e.streams[0]
+    audio.srcObject = stream
+    audio.play?.().catch(() => {})
+    if (ctx && stream && !kiMesser) { try { kiMesser = messer(ctx, stream) } catch { /* nur Anzeige */ } }
   }
-  mikro.getTracks().forEach((t) => pc.addTrack(t, mikro))
+  const sender = pc.addTrack(track, mikro)
+
+  let beendet = false
+  let timer = null
+  let stilleTimer = null
+  let trennTimer = null
+  let start = Date.now()
 
   const transkript = []
+  const erledigteCalls = new Set()
+  let antwortLaeuft = false
+  let responseNachDone = false
+  let gespraechAngefangen = false // Nutzer hat mindestens einmal gesprochen
+  let begruessungEnde = 0
+  let ersteAntwortFertig = false
+  let letzterPegelUeber = 0
+  let kiSpricht = false
+
   const kanal = pc.createDataChannel('oai-events')
+  const sende = (obj) => { try { if (kanal.readyState === 'open') kanal.send(JSON.stringify(obj)) } catch { /* Kanal zu */ } }
+
+  const werkzeug = async (name, callId, argsText) => {
+    if (!callId || erledigteCalls.has(callId)) return
+    erledigteCalls.add(callId)
+    let args
+    try { args = argsText ? JSON.parse(argsText) : {} } catch { args = {} }
+    let output
+    try {
+      output = onWerkzeug ? await onWerkzeug(name, args) : { fehler: 'unbekannt' }
+    } catch (err) {
+      output = { fehler: err?.message || 'Werkzeug fehlgeschlagen' }
+    }
+    if (beendet) return
+    sende({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: callId, output: JSON.stringify(output ?? {}) } })
+    // Neue Antwort erst, wenn die laufende abgeschlossen ist – sonst lehnt die API ab.
+    if (antwortLaeuft) responseNachDone = true
+    else sende({ type: 'response.create' })
+  }
+
+  const sprecherAus = () => {
+    if (zustand.sprecher !== 'du') melde({ sprecher: kiSpricht ? 'assistent' : 'hoert' })
+  }
+
   kanal.onmessage = (ev) => {
     let e
     try { e = JSON.parse(ev.data) } catch { return }
-    if (e.type === 'conversation.item.input_audio_transcription.completed' && e.transcript?.trim()) {
-      const z = { rolle: 'besucher', text: e.transcript.trim() }
-      transkript.push(z)
-      onTranskript?.(z)
-    } else if (e.type === 'response.output_audio_transcript.done' && e.transcript?.trim()) {
-      const z = { rolle: 'assistent', text: e.transcript.trim() }
-      transkript.push(z)
-      onTranskript?.(z)
-    } else if (e.type === 'input_audio_buffer.speech_started') {
-      onStatus?.('hoert')
-    } else if (e.type === 'response.created') {
-      onStatus?.('spricht')
-    } else if (e.type === 'response.done') {
-      onStatus?.('bereit')
+    switch (e.type) {
+      case 'conversation.item.input_audio_transcription.completed':
+        if (e.transcript?.trim()) {
+          const z = { rolle: 'besucher', text: e.transcript.trim() }
+          transkript.push(z)
+          onTranskript?.(z)
+        }
+        break
+      case 'response.output_audio_transcript.done':
+      case 'response.audio_transcript.done':
+        if (e.transcript?.trim()) {
+          const z = { rolle: 'assistent', text: e.transcript.trim() }
+          transkript.push(z)
+          onTranskript?.(z)
+        }
+        break
+      case 'input_audio_buffer.speech_started':
+        // Unterbrechung stoppt der Server (VAD interrupt_response); hier nur Status.
+        gespraechAngefangen = true
+        kiSpricht = false
+        melde({ sprecher: 'du', hinweisStille: false })
+        break
+      case 'input_audio_buffer.speech_stopped':
+        melde({ sprecher: 'hoert' })
+        break
+      case 'output_audio_buffer.started':
+        kiSpricht = true
+        if (zustand.sprecher !== 'du') melde({ sprecher: 'assistent' })
+        break
+      case 'output_audio_buffer.stopped':
+      case 'output_audio_buffer.cleared':
+        kiSpricht = false
+        if (!ersteAntwortFertig) { ersteAntwortFertig = true; begruessungEnde = Date.now() }
+        sprecherAus()
+        break
+      case 'response.created':
+        antwortLaeuft = true
+        break
+      case 'response.function_call_arguments.done':
+        werkzeug(e.name, e.call_id, e.arguments)
+        break
+      case 'response.done': {
+        antwortLaeuft = false
+        for (const item of e.response?.output || []) {
+          if (item?.type === 'function_call') werkzeug(item.name, item.call_id, item.arguments)
+        }
+        if (responseNachDone) { responseNachDone = false; sende({ type: 'response.create' }) }
+        // Fallback, falls output_audio_buffer.* nicht kommt: Begrüßung gilt als fertig.
+        if (!ersteAntwortFertig) setTimeout(() => { if (!ersteAntwortFertig && !kiSpricht) { ersteAntwortFertig = true; begruessungEnde = Date.now() } }, 1500)
+        break
+      }
+      case 'error':
+        // Nicht fatal (z. B. abgelehnte response.create); nur zur Fehlersuche.
+        if (import.meta.env?.DEV) console.warn('[Concierge Sprache]', e.error?.message || e)
+        break
+      default:
+        break
     }
   }
   kanal.onopen = () => {
-    onStatus?.('bereit')
+    melde({ verbindung: 'verbunden' })
     // Begrüßung anstoßen, damit der Assistent zuerst spricht.
-    kanal.send(JSON.stringify({ type: 'response.create' }))
+    sende({ type: 'response.create' })
   }
 
-  const offer = await pc.createOffer()
-  await pc.setLocalDescription(offer)
-  const res = await fetch(`https://api.openai.com/v1/realtime/calls?model=${encodeURIComponent(modell)}`, {
-    method: 'POST',
-    body: offer.sdp,
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/sdp' },
-  })
-  if (!res.ok) {
-    mikro.getTracks().forEach((t) => t.stop())
-    pc.close()
-    beendeSprache([], 0)
-    throw new Error('Die Sprachverbindung konnte nicht aufgebaut werden. Schreib mir gern stattdessen.')
-  }
-  await pc.setRemoteDescription({ type: 'answer', sdp: await res.text() })
-
-  const start = Date.now()
-  let beendet = false
-  const beenden = (grund) => {
+  const beenden = (grund, meldung) => {
     if (beendet) return
     beendet = true
     clearTimeout(timer)
+    clearInterval(stilleTimer)
+    clearTimeout(trennTimer)
+    navigator.mediaDevices.removeEventListener?.('devicechange', geraeteNeu)
     try { kanal.close() } catch { /* egal */ }
-    mikro.getTracks().forEach((t) => t.stop())
-    pc.close()
+    stopMikro()
+    mikroMesser?.trennen()
+    kiMesser?.trennen()
+    ctx?.close().catch(() => {})
+    try { pc.close() } catch { /* egal */ }
     audio.srcObject = null
+    melde({ verbindung: 'getrennt', sprecher: 'hoert' })
     beendeSprache(transkript, Math.round((Date.now() - start) / 1000))
-    onEnde?.(grund)
+    onEnde?.(grund, meldung)
   }
-  const timer = setTimeout(() => beenden('zeit'), (maxSekunden || 300) * 1000)
+
+  async function geraeteNeu() {
+    geraete = await listeMikros()
+    melde({ geraete })
+  }
+  navigator.mediaDevices.addEventListener?.('devicechange', geraeteNeu)
+
+  // 3) SDP-Austausch.
+  try {
+    const offer = await pc.createOffer()
+    await pc.setLocalDescription(offer)
+    const res = await fetch(`https://api.openai.com/v1/realtime/calls?model=${encodeURIComponent(modell)}`, {
+      method: 'POST',
+      body: offer.sdp,
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/sdp' },
+    })
+    if (!res.ok) throw new Error(`SDP ${res.status}`)
+    await pc.setRemoteDescription({ type: 'answer', sdp: await res.text() })
+  } catch {
+    beendet = true
+    navigator.mediaDevices.removeEventListener?.('devicechange', geraeteNeu)
+    try { pc.close() } catch { /* egal */ }
+    aufraeumenVorVerbindung()
+    beendeSprache([], 0)
+    throw sprachFehler('Die Sprachverbindung konnte nicht aufgebaut werden. Schreib mir gern stattdessen.', 'verbindung')
+  }
+
+  start = Date.now()
+  timer = setTimeout(() => beenden('zeit'), maxSekunden * 1000)
+
   pc.onconnectionstatechange = () => {
-    if (['failed', 'disconnected', 'closed'].includes(pc.connectionState)) beenden('verbindung')
+    const s = pc.connectionState
+    if (s === 'connected') {
+      clearTimeout(trennTimer)
+      trennTimer = null
+      melde({ verbindung: 'verbunden' })
+    } else if (s === 'failed' || s === 'closed') {
+      beenden('verbindung', 'Die Sprachverbindung ist abgebrochen. Du kannst hier im Chat weiterschreiben.')
+    } else if (s === 'disconnected') {
+      melde({ verbindung: 'verbinde' })
+      clearTimeout(trennTimer)
+      trennTimer = setTimeout(() => {
+        if (['disconnected', 'failed'].includes(pc.connectionState)) {
+          beenden('verbindung', 'Die Sprachverbindung ist abgebrochen. Du kannst hier im Chat weiterschreiben.')
+        }
+      }, TRENN_GNADE_MS)
+    }
   }
-  return { beenden: () => beenden('nutzer'), maxSekunden: maxSekunden || 300 }
+
+  // "Ich höre dich nicht"-Hinweis: 8 s nach Ende der Begrüßung kein Pegel und keine Sprache.
+  stilleTimer = setInterval(() => {
+    if (beendet || !mikroMesser) return
+    const p = track?.enabled ? mikroMesser.pegel() : 0
+    if (p > PEGEL_SCHWELLE) letzterPegelUeber = Date.now()
+    if (!ersteAntwortFertig || gespraechAngefangen || !track?.enabled) {
+      if (zustand.hinweisStille && (gespraechAngefangen || !track?.enabled)) melde({ hinweisStille: false })
+      return
+    }
+    const still = Date.now() - begruessungEnde > STILLE_HINWEIS_MS && letzterPegelUeber < begruessungEnde
+    if (still !== zustand.hinweisStille) melde({ hinweisStille: still })
+  }, 400)
+
+  return {
+    maxSekunden,
+    beenden: () => beenden('nutzer'),
+    /** Pegel 0..1 für die Anzeige (per requestAnimationFrame abfragen). */
+    pegelMikro: () => (mikroMesser && track?.enabled && !beendet ? mikroMesser.pegel() : 0),
+    pegelKi: () => (kiMesser && !beendet ? kiMesser.pegel() : 0),
+    stumm(an) {
+      if (track) track.enabled = !an
+      melde({ mikro: an ? 'stumm' : 'erlaubt' })
+    },
+    async wechsleGeraet(id) {
+      if (beendet || id === geraetId) return
+      const neu = await holeMikro(id)
+      const neuerTrack = neu.getAudioTracks()[0]
+      const warStumm = track && !track.enabled
+      await sender.replaceTrack(neuerTrack)
+      stopMikro()
+      mikroMesser?.trennen()
+      mikro = neu
+      track = neuerTrack
+      track.enabled = !warStumm
+      if (ctx) { try { mikroMesser = messer(ctx, mikro) } catch { mikroMesser = null } }
+      geraetId = track.getSettings?.().deviceId || id
+      merkeGeraet(geraetId)
+      letzterPegelUeber = 0
+      if (ersteAntwortFertig) begruessungEnde = Date.now() // Stille-Uhr neu starten
+      melde({ geraetId, hinweisStille: false })
+    },
+  }
 }
