@@ -15,6 +15,8 @@ function termineAus(d) {
   return { status: liste.length ? 'ok' : 'ohne', liste, verbunden: true }
 }
 
+const ORT_TEXT = { studio: 'bei uns im Studio', telefon: 'am Telefon' }
+
 export function FormularKarte({ art, vorbelegt = {}, termineVorab, kalender, terminArten, onFertig, onAbbrechen }) {
   const [f, setF] = useState({
     name: vorbelegt.name || '',
@@ -94,6 +96,7 @@ export function FormularKarte({ art, vorbelegt = {}, termineVorab, kalender, ter
   }
 
   const artInfo = arten?.find((a) => a.key === terminArt)
+  const dauer = artInfo?.dauer_min ?? artInfo?.dauerMin
   const mitSlots = termine?.status === 'ok'
 
   return (
@@ -130,9 +133,9 @@ export function FormularKarte({ art, vorbelegt = {}, termineVorab, kalender, ter
           <select value={terminArt} onChange={artWechseln} disabled={sendet}>
             {arten.map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
           </select>
-          {artInfo && (artInfo.dauerMin || artInfo.ort) && (
+          {artInfo && (dauer || artInfo.ort) && (
             <small className="vc-leise">
-              {[artInfo.dauerMin ? `ca. ${artInfo.dauerMin} Min.` : '', artInfo.ort || ''].filter(Boolean).join(' · ')}
+              {[dauer ? `ca. ${dauer} Min.` : '', ORT_TEXT[artInfo.ort] || ''].filter(Boolean).join(' · ')}
             </small>
           )}
         </label>
