@@ -156,8 +156,29 @@ async function verkleinere(datei) {
 }
 
 /** Datei (PDF, Foto, Skizze, Grundriss) an den Concierge schicken. Antwort: {antwort, dateiId} */
-export async function sendeDatei(datei) {
+export async function sendeDatei(datei, { direktMaxMb = 4 } = {}) {
   const fertig = await verkleinere(datei)
+  // Große Dateien (z. B. Grundriss-PDF bis 20 MB) passen nicht durch die
+  // Server-Funktion: Sie gehen per signierter URL direkt in den privaten
+  // Speicher und werden danach serverseitig geprüft.
+  if (fertig.size > direktMaxMb * 1024 * 1024) {
+    const kopf = { 'Content-Type': 'application/json' }
+    const basis = { sitzung: sitzung(), seite: seite(), name: fertig.name }
+    const s = await fetch(`${BASIS}/datei`, {
+      method: 'POST', headers: kopf,
+      body: JSON.stringify({ ...basis, schritt: 'start', groesse: fertig.size, typ: fertig.type }),
+    }).then(json)
+    const hoch = s?.uploadUrl && await fetch(s.uploadUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': fertig.type || 'application/octet-stream' },
+      body: fertig,
+    }).catch(() => null)
+    if (!hoch?.ok) throw new Error('Hochladen hat nicht geklappt. Schick die Datei gern an info@videko-kuechen.de.')
+    return fetch(`${BASIS}/datei`, {
+      method: 'POST', headers: kopf,
+      body: JSON.stringify({ ...basis, schritt: 'fertig', pfad: s.pfad }),
+    }).then(json)
+  }
   const form = new FormData()
   form.append('sitzung', sitzung())
   form.append('seite', seite())

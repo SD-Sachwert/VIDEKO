@@ -407,20 +407,27 @@ export default function Concierge() {
   // Datei an den Concierge: Besucher-Zeile mit Dateinamen, Antwort kommt vom Server
   // (Claude hat die Datei angesehen). Fehler werden ehrlich angezeigt.
   const dateiGewaehlt = async (e) => {
-    const datei = e.target.files?.[0]
+    // Mehrere Fotos auf einmal: nacheinander, jede Datei mit eigener Antwort.
+    // Höchstzahl pro Gespräch prüft der Server und meldet sie verständlich.
+    const dateien = Array.from(e.target.files ?? []).slice(0, 5)
     e.target.value = ''
-    if (!datei || laeuft) return
+    if (!dateien.length || laeuft) return
     setKarte(null)
     amEndeRef.current = true
-    const antwortId = neueId()
-    setNachrichten((n) => [...n, { id: neueId(), rolle: 'besucher', text: `📎 ${datei.name}` }, { id: antwortId, rolle: 'assistent', text: '' }])
     setLaeuft(true)
-    const aendere = (f) => setNachrichten((n) => n.map((m) => (m.id === antwortId ? f(m) : m)))
     try {
-      const d = await sendeDatei(datei)
-      aendere((m) => ({ ...m, text: d.antwort || 'Danke, die Datei ist angekommen. Das Team sieht sie sich an.' }))
-    } catch (err) {
-      aendere((m) => ({ ...m, fehler: true, text: err.message }))
+      for (const datei of dateien) {
+        const antwortId = neueId()
+        setNachrichten((n) => [...n, { id: neueId(), rolle: 'besucher', text: `📎 ${datei.name}` }, { id: antwortId, rolle: 'assistent', text: '' }])
+        const aendere = (f) => setNachrichten((n) => n.map((m) => (m.id === antwortId ? f(m) : m)))
+        try {
+          const d = await sendeDatei(datei, { direktMaxMb: config?.upload?.direktMaxMb ?? 4 })
+          aendere((m) => ({ ...m, text: d.antwort || 'Danke, die Datei ist angekommen. Das Team sieht sie sich an.' }))
+        } catch (err) {
+          aendere((m) => ({ ...m, fehler: true, text: err.message }))
+          if (err.status === 429 || err.status === 403) break
+        }
+      }
     } finally {
       setLaeuft(false)
     }
@@ -648,6 +655,7 @@ export default function Concierge() {
                     ref={dateiRef}
                     type="file"
                     accept="application/pdf,image/jpeg,image/png,image/webp"
+                    multiple
                     hidden
                     onChange={dateiGewaehlt}
                   />
