@@ -36,10 +36,17 @@ const FORMULAR_ARTEN = ['rueckruf', 'termin', 'anfrage']
 
 // Begrüßungsblase: Häufigkeit über die Tab-Sitzung hinaus (nur Zeitstempel, keine Inhalte).
 const BLASE_KEY = 'videko-concierge-blase'
+// Eingebauter Text, falls das Cockpit keine aktive Variante liefert.
+const STANDARD_BLASE = { titel: 'Willkommen bei VIDEKO 👋', text: 'Frag mich alles zu Küche und Studio. Ich beiße nicht – aber freie Termine finde ich ziemlich schnell.' }
+// Je Besuch zufällig eine der im Cockpit gepflegten, aktiven Varianten.
+const waehleBlase = (liste) => {
+  const gueltig = Array.isArray(liste) ? liste.filter((b) => b && b.titel && b.text) : []
+  return gueltig.length ? gueltig[Math.floor(Math.random() * gueltig.length)] : STANDARD_BLASE
+}
 const TAG = 24 * 60 * 60 * 1000
 const BLASE_WIEDER_NACH = 7 * TAG // gesehen, aber nicht reagiert
 const BLASE_RUHE_NACH_ZU = 30 * TAG // weggeklickt oder Chat benutzt
-const BLASE_STEHT_MS = { mobil: 14000, desktop: 30000 } // blendet sich danach leise aus
+const BLASE_STEHT_MS = { mobil: 20000, desktop: 30000 } // blendet sich danach leise aus
 
 function leseBlase() {
   try {
@@ -180,6 +187,7 @@ export default function Concierge() {
   const [offen, setOffen] = useState(anfang.offen)
   const [autoErledigt, setAutoErledigt] = useState(anfang.autoErledigt)
   const [blase, setBlase] = useState(false)
+  const [blasenText, setBlasenText] = useState(STANDARD_BLASE)
   // 'wiederher' = nach Seitenwechsel ohne Animation, 'auto' = sanftes Auto-Öffnen, 'klick'
   const [oeffnenArt, setOeffnenArt] = useState(anfang.offen ? 'wiederher' : 'klick')
   const [config, setConfig] = useState(null) // null = noch nicht geladen
@@ -242,6 +250,7 @@ export default function Concierge() {
       setAutoErledigt(true)
       if (offenRef.current || !blaseFaellig()) return
       merkeBlase({ gezeigt: Date.now() })
+      setBlasenText(waehleBlase(config.blasenTexte))
       setBlase(true)
     }, config.autoOeffnen.verzoegerungMs)
     return () => clearTimeout(t)
@@ -633,8 +642,8 @@ export default function Concierge() {
             transition={wenigBewegung ? { duration: 0.2 } : { duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
           >
             <button type="button" className="vc-blase__text" onClick={oeffnen}>
-              <strong>Willkommen bei VIDEKO <span aria-hidden="true">👋</span></strong>
-              <span>Frag mich alles zu Küche und Studio. Ich beiße nicht – aber freie Termine finde ich ziemlich schnell.</span>
+              <strong>{blasenText.titel}</strong>
+              <span>{blasenText.text}</span>
             </button>
             <button type="button" className="vc-blase__zu" onClick={blaseZu} aria-label="Begrüßung ausblenden">
               <X size={15} />
