@@ -35,8 +35,8 @@ function mikroFehlerText(err) {
     case 'NotAllowedError':
     case 'SecurityError':
       return istIOS()
-        ? 'Der Mikrofonzugriff ist gesperrt. Erlaub ihn unter Einstellungen → Safari → Mikrofon (oder über „aA“ in der Adressleiste → Website-Einstellungen → Mikrofon → Erlauben) und lade die Seite neu.'
-        : 'Der Mikrofonzugriff ist gesperrt. Klick links in der Adressleiste auf das Schloss-Symbol → Mikrofon → Zulassen und lade die Seite neu.'
+        ? 'Ich würde dich gerne hören, aber dein Mikrofon hat offenbar andere Pläne. Prüfe bitte kurz die Mikrofonfreigabe deines Browsers: Einstellungen → Safari → Mikrofon (oder „aA“ in der Adressleiste → Website-Einstellungen → Mikrofon → Erlauben) und lade die Seite neu.'
+        : 'Ich würde dich gerne hören, aber dein Mikrofon hat offenbar andere Pläne. Prüfe bitte kurz die Mikrofonfreigabe deines Browsers: links in der Adressleiste auf das Schloss-Symbol → Mikrofon → Zulassen, dann die Seite neu laden.'
     case 'NotFoundError':
     case 'DevicesNotFoundError':
       return 'Ich finde kein Mikrofon. Schließ eins an (oder ein Headset) und versuch es noch mal – oder schreib mir einfach.'
@@ -47,7 +47,7 @@ function mikroFehlerText(err) {
     case 'AbortError':
       return 'Dein Mikrofon ist gerade von einer anderen App belegt (z. B. Teams, Zoom). Schließ sie und versuch es noch mal.'
     default:
-      return 'Das Mikrofon ließ sich nicht starten. Schreib mir gern stattdessen.'
+      return 'Ich würde dich gerne hören, aber dein Mikrofon hat offenbar andere Pläne. Prüfe bitte kurz die Mikrofonfreigabe deines Browsers – oder schreib mir einfach.'
   }
 }
 
@@ -339,7 +339,7 @@ export async function sprachGespraech({ onZustand, onTranskript, onWerkzeug, onE
     try { pc.close() } catch { /* egal */ }
     aufraeumenVorVerbindung()
     beendeSprache([], 0)
-    throw sprachFehler('Die Sprachverbindung konnte nicht aufgebaut werden. Schreib mir gern stattdessen.', 'verbindung')
+    throw sprachFehler('Meine Verbindung ist gerade etwas unpässlich. Versuch es bitte noch einmal – oder schreib mir einfach.', 'verbindung')
   }
 
   start = Date.now()

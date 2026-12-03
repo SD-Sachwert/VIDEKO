@@ -27,7 +27,7 @@ const seite = () => (typeof location !== 'undefined' ? location.pathname : '')
 async function json(res) {
   const d = await res.json().catch(() => ({}))
   if (!res.ok) {
-    const e = new Error(d.fehler || 'Das hat gerade nicht geklappt. Ruf uns gern an: 0931 29764861.')
+    const e = new Error(d.fehler || 'Da ist mir gerade etwas Digitales dazwischengekommen. Versuch es bitte noch einmal oder ruf uns an: 0931 29764861.')
     e.daten = d
     e.status = res.status
     throw e
@@ -108,7 +108,7 @@ export async function chat(nachricht, onEreignis, signal) {
   })
   if (!res.ok || !res.body) {
     await json(res)
-    throw new Error('Da ist gerade nichts bei mir angekommen. Magst du es noch mal versuchen?')
+    throw new Error('Meine Verbindung ist gerade etwas unpässlich. Versuch es bitte noch einmal.')
   }
   const reader = res.body.getReader()
   const dec = new TextDecoder()

@@ -1,5 +1,6 @@
 /**
- * VIDEKO Concierge – digitaler Empfang auf der Website.
+ * VIKO (DEVIKO) – der digitale Küchenbutler von VIDEKO auf der Website.
+ * Texte und Persönlichkeit: Studio lib/concierge/persoenlichkeit.ts (Version kommt per Config).
  *
  * - Beim ersten Besuch erscheint nach der konfigurierten Verzögerung eine kleine
  *   Begrüßungsblase (Desktop und mobil) – der Chat selbst öffnet sich nie von
@@ -32,13 +33,20 @@ const CHIPS = [
   { label: 'Innenausbau', text: 'Macht ihr auch Innenausbau außerhalb der Küche?' },
   { label: 'Unsere Marken', text: 'Mit welchen Herstellern arbeitet ihr?' },
 ]
-const STANDARD_GRUSS = 'Schön, dass du da bist! Ich bin der VIDEKO Concierge, dein digitaler Empfang. Ob neue Küche, Studio oder Innenausbau: Frag mich einfach. Und wenn du magst, suche ich dir direkt einen freien Termin raus.'
+// Fallback, falls die Config nicht lädt – identisch mit VIKO_GRUSS im Studio.
+const STANDARD_GRUSS = 'Willkommen bei VIDEKO! Ich bin Deviko, aber meine Freunde nennen mich Viko. Dein persönlicher digitaler Küchenbutler – charmant, gut informiert und glücklicherweise völlig immun gegen Montagmorgen. Was kann ich für dich tun?'
+// Ladezustand: wechselt alle paar Sekunden, solange noch kein Text da ist.
+const LADE_TEXTE = ['VIKO kümmert sich darum …', 'Ich schaue kurz nach …', 'Einen kleinen Augenblick …', 'Mein digitaler Butler-Service ist unterwegs …']
+const TEXT_VERBINDUNG = 'Meine Verbindung ist gerade etwas unpässlich. Versuch es bitte noch einmal.'
+const TEXT_TECHNIK = 'Da ist mir gerade etwas Digitales dazwischengekommen. Versuch es bitte noch einmal.'
+// fetch() wirft TypeError, wenn gar keine Antwort ankommt (offline, DNS, CORS).
+const fehlerText = (err) => (err instanceof TypeError ? TEXT_VERBINDUNG : err?.message || TEXT_TECHNIK)
 const FORMULAR_ARTEN = ['rueckruf', 'termin', 'anfrage']
 
 // Begrüßungsblase: Häufigkeit über die Tab-Sitzung hinaus (nur Zeitstempel, keine Inhalte).
 const BLASE_KEY = 'videko-concierge-blase'
 // Eingebauter Text, falls das Cockpit keine aktive Variante liefert.
-const STANDARD_BLASE = { titel: 'Willkommen bei VIDEKO 👋', text: 'Frag mich alles zu Küche und Studio. Ich beiße nicht – aber freie Termine finde ich ziemlich schnell.' }
+const STANDARD_BLASE = { titel: 'Guten Tag! VIKO mein Name.', text: 'Dein persönlicher Küchenbutler. Für deine Traumküche bin ich zuständig – den Abwasch überlasse ich allerdings dir 😉' }
 // Je Besuch zufällig eine der im Cockpit gepflegten, aktiven Varianten.
 const waehleBlase = (liste) => {
   const gueltig = Array.isArray(liste) ? liste.filter((b) => b && b.titel && b.text) : []
@@ -125,6 +133,21 @@ function Pegel({ quelle, label, aktiv }) {
   )
 }
 
+// Austauschbarer Avatar-Slot: Bild aus der Config (CONCIERGE_AVATAR_URL), sonst das Logo.
+function Avatar({ url }) {
+  const [kaputt, setKaputt] = useState(false)
+  return <img src={url && !kaputt ? url : logo} alt="" onError={() => setKaputt(true)} />
+}
+
+function LadeText() {
+  const [i, setI] = useState(0)
+  useEffect(() => {
+    const t = setInterval(() => setI((x) => (x + 1) % LADE_TEXTE.length), 2400)
+    return () => clearInterval(t)
+  }, [])
+  return <span className="vc-tippt__text">{LADE_TEXTE[i]}</span>
+}
+
 function SprachLeiste({ z, ctrl, startZeit, onAuflegen }) {
   const [jetzt, setJetzt] = useState(() => Date.now())
   const [wechselFehler, setWechselFehler] = useState('')
@@ -134,7 +157,7 @@ function SprachLeiste({ z, ctrl, startZeit, onAuflegen }) {
   }, [])
   const rest = ctrl && startZeit ? Math.max(0, ctrl.maxSekunden - Math.floor((jetzt - startZeit) / 1000)) : null
   const verbindungText = z.verbindung === 'verbunden' ? 'verbunden' : z.verbindung === 'getrennt' ? 'getrennt' : 'verbinde …'
-  const sprecherText = z.verbindung !== 'verbunden' ? '' : z.sprecher === 'du' ? 'Du sprichst' : z.sprecher === 'assistent' ? 'Concierge spricht' : 'Hört zu'
+  const sprecherText = z.verbindung !== 'verbunden' ? '' : z.sprecher === 'du' ? 'Du sprichst' : z.sprecher === 'assistent' ? 'VIKO spricht' : 'Hört zu'
   const stumm = z.mikro === 'stumm'
   const mehrereMikros = (z.geraete?.length || 0) > 1
 
@@ -155,7 +178,7 @@ function SprachLeiste({ z, ctrl, startZeit, onAuflegen }) {
       </div>
       <div className="vc-sprache__reihe">
         <Pegel quelle={ctrl?.pegelMikro} label="Du" aktiv={z.sprecher === 'du'} />
-        <Pegel quelle={ctrl?.pegelKi} label="Concierge" aktiv={z.sprecher === 'assistent'} />
+        <Pegel quelle={ctrl?.pegelKi} label="VIKO" aktiv={z.sprecher === 'assistent'} />
         <span className="vc-sprache__knoepfe">
           <button type="button" className="vc-knopf vc-knopf--klein" onClick={() => ctrl?.stumm(!stumm)} disabled={!ctrl} aria-pressed={stumm}>
             {stumm ? <MicOff size={15} /> : <Mic size={15} />} {stumm ? 'Stumm' : 'Stummschalten'}
@@ -403,7 +426,7 @@ export default function Concierge() {
         } else if (e.t === 'fehler') aendere((m) => ({ ...m, fehler: true, text: m.text || e.d }))
       }, ctrl.signal)
     } catch (err) {
-      if (err.name !== 'AbortError') aendere((m) => ({ ...m, fehler: true, text: m.text || err.message }))
+      if (err.name !== 'AbortError') aendere((m) => ({ ...m, fehler: true, text: m.text || fehlerText(err) }))
     } finally {
       setLaeuft(false)
       abortRef.current = null
@@ -450,12 +473,13 @@ export default function Concierge() {
   }
 
   const karteFertig = (ergebnis) => {
+    const art = karte?.art
     setKarte(null)
     amEndeRef.current = true
     // Nur das bestätigen, was der Server sagt – nie eine Buchung vortäuschen.
     const text = ergebnis?.hinweis
       || (lang === 'de'
-        ? (ergebnis?.gebucht ? 'Dein Termin ist eingetragen.' : ergebnis?.vorgemerkt ? 'Dein Wunschtermin ist vorgemerkt, aber noch nicht fest. Das Team bestätigt ihn dir.' : 'Danke, deine Anfrage ist angekommen. Das Team meldet sich bei dir.')
+        ? (ergebnis?.gebucht ? 'Dein Termin ist eingetragen.' : ergebnis?.vorgemerkt ? 'Dein Wunschtermin ist vorgemerkt, aber noch nicht fest. Das Team bestätigt ihn dir.' : art === 'rueckruf' ? 'Erledigt! Dein Rückrufwunsch ist bei unserem Team hinterlegt. Ab hier übernimmt ein Kollege aus Fleisch und Blut.' : 'Dein Anliegen ist angekommen und für unser Team hinterlegt. Vielen Dank!')
         : (ergebnis?.gebucht ? 'Your appointment is booked.' : ergebnis?.vorgemerkt ? 'Your preferred time is noted but not fixed yet. The team will confirm it.' : 'Thank you, your request has arrived. The team will get back to you.'))
     setNachrichten((n) => [...n, { id: neueId(), rolle: 'assistent', text, bestaetigt: true }])
   }
@@ -519,6 +543,7 @@ export default function Concierge() {
   const leer = nachrichten.length === 0
   const imGespraech = sprache === 'aktiv' || (sprache === 'verbinde' && sprachZustand)
   const gruss = config?.begruessung || STANDARD_GRUSS
+  const avatarUrl = config?.persoenlichkeit?.avatarUrl || null
 
   const panelAnimation = oeffnenArt === 'klick' && !wenigBewegung
     ? { initial: { opacity: 0, y: 24, scale: 0.96 }, animate: { opacity: 1, y: 0, scale: 1 }, exit: { opacity: 0, y: 24, scale: 0.96 } }
@@ -533,16 +558,16 @@ export default function Concierge() {
             className={`vc-panel${oeffnenArt === 'auto' ? ' vc-panel--auto' : ''}`}
             role="dialog"
             aria-modal="false"
-            aria-label="VIDEKO Concierge – digitaler Empfang"
+            aria-label="VIKO – dein digitaler Küchenbutler, KI-gestützt"
             data-lenis-prevent
             {...panelAnimation}
             transition={wenigBewegung ? { duration: 0.15 } : { type: 'spring', stiffness: 380, damping: 32 }}
           >
             <header className="vc-kopf">
-              <div className="vc-avatar"><img src={logo} alt="" /></div>
+              <div className="vc-avatar"><Avatar url={avatarUrl} /></div>
               <div className="vc-kopf__text">
-                <strong>VIDEKO Concierge</strong>
-                <span><i className="vc-punkt" aria-hidden="true" />Digitaler Empfang · KI-gestützt</span>
+                <strong>VIKO</strong>
+                <span><i className="vc-punkt" aria-hidden="true" />Dein digitaler Küchenbutler · KI-gestützt</span>
               </div>
               <button type="button" className="vc-icon" onClick={schliessen} aria-label="Chat schließen">
                 <X size={20} />
@@ -557,7 +582,7 @@ export default function Concierge() {
 
                 {!aktiv && (
                   <div className="vc-hinweis">
-                    {configFehler || 'Der digitale Empfang ist gerade nicht erreichbar.'} Du erreichst uns direkt unter{' '}
+                    {configFehler || 'VIKO ist gerade nicht erreichbar.'} Du erreichst uns direkt unter{' '}
                     <a href="tel:+4993129764861">0931 29764861</a> oder <a href="mailto:info@videko-kuechen.de">info@videko-kuechen.de</a>.
                   </div>
                 )}
@@ -570,7 +595,7 @@ export default function Concierge() {
                 ))}
 
                 {laeuft && nachrichten.at(-1)?.text === '' && (
-                  <div className="vc-msg vc-msg--assistent vc-tippt" aria-label="Concierge schreibt"><i /><i /><i /></div>
+                  <div className="vc-msg vc-msg--assistent vc-tippt" role="status" aria-label="VIKO schreibt"><i /><i /><i /><LadeText /></div>
                 )}
 
                 {karte && (
@@ -591,16 +616,16 @@ export default function Concierge() {
 
                 {sprache === 'einwilligung' && (
                   <div className="vc-karte">
-                    <strong className="vc-karte__titel"><PhoneCall size={16} /> {lang === 'de' ? 'Lieber sprechen statt tippen?' : 'Rather talk than type?'}</strong>
+                    <strong className="vc-karte__titel"><PhoneCall size={16} /> {lang === 'de' ? 'Lieber sprechen als tippen?' : 'Rather talk than type?'}</strong>
                     {lang === 'de' ? (
                       <p>
-                        Gern! Kurz vorab: Am Apparat ist der digitale Empfang, kein Mensch aus dem Team. Dafür braucht dein Browser Zugriff aufs Mikrofon.
+                        VIKO steht dir auch per Sprachgespräch zur Verfügung. Kurz vorab: Am Apparat ist VIKO, ein KI-Assistent, kein Mensch aus dem Team. Dafür braucht dein Browser Zugriff aufs Mikrofon.
                         Deine Sprache wird zur Verarbeitung an OpenAI (USA) übertragen und als Text-Protokoll bei uns gespeichert,
                         damit das Team deine Anfrage bearbeiten kann. Aufnahmen speichern wir nicht.
                       </p>
                     ) : (
                       <p>
-                        Sure! Just so you know: you will be talking to our digital reception, not a person from the team. Your browser needs access to the microphone.
+                        VIKO is also available for a voice conversation. Just so you know: you will be talking to VIKO, an AI assistant, not a person from the team. Your browser needs access to the microphone.
                         Your voice is sent to OpenAI (USA) for processing and stored with us as a text transcript
                         so the team can handle your request. We do not store recordings.
                       </p>
@@ -646,7 +671,7 @@ export default function Concierge() {
                   disabled={sprache === 'verbinde' || laeuft}
                   onClick={() => setSprache(sprache === 'einwilligung' ? null : 'einwilligung')}
                 >
-                  <PhoneCall size={18} /> {sprache === 'verbinde' ? 'Mikrofon wird geprüft …' : 'Concierge anrufen'}
+                  <PhoneCall size={18} /> {sprache === 'verbinde' ? 'Mikrofon wird geprüft …' : 'Mit VIKO sprechen'}
                 </button>
               )
             )}
@@ -660,13 +685,13 @@ export default function Concierge() {
                 rows={1}
                 value={eingabe}
                 maxLength={1200}
-                placeholder={aktiv ? 'Schreib deine Frage …' : 'Gerade nicht verfügbar'}
+                placeholder={aktiv ? 'Was darf ich für dich tun?' : 'Gerade nicht verfügbar'}
                 disabled={!aktiv || Boolean(imGespraech)}
                 onChange={(e) => setEingabe(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); senden(eingabe) }
                 }}
-                aria-label="Nachricht an den Concierge"
+                aria-label="Nachricht an VIKO"
               />
               {uploadAn && (
                 <>
@@ -695,7 +720,7 @@ export default function Concierge() {
               </button>
             </form>
             <p className="vc-fuss">
-              Digitaler Empfang, KI-gestützt – meine Antworten sind unverbindlich und können mal danebenliegen. Preise und Zusagen kommen immer vom Team.{' '}
+              VIKO ist KI-gestützt – meine Antworten sind unverbindlich und können mal danebenliegen. Preise und Zusagen kommen immer vom Team.{' '}
               {uploadAn && 'Hochgeladene Dateien sieht nur das VIDEKO-Team; sie werden automatisch gelöscht. '}
               <a href="/datenschutz#concierge">Datenschutz</a>
             </p>
@@ -741,7 +766,7 @@ export default function Concierge() {
         type="button"
         className={`vc-start${offen ? ' vc-start--offen' : ''}${blase && !offen ? ' vc-start--ruft' : ''}`}
         onClick={() => (offen ? schliessen() : oeffnen())}
-        aria-label={offen ? 'Concierge schließen' : 'VIDEKO Concierge öffnen – digitaler Empfang'}
+        aria-label={offen ? 'VIKO schließen' : 'VIKO öffnen – dein digitaler Küchenbutler'}
         aria-expanded={offen}
         whileTap={{ scale: 0.94 }}
       >
@@ -752,11 +777,11 @@ export default function Concierge() {
             </motion.span>
           ) : (
             <motion.span key="auf" className="vc-start__inhalt" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }}>
-              <img src={logo} alt="" />
+              <Avatar url={avatarUrl} />
             </motion.span>
           )}
         </AnimatePresence>
-        {!offen && <span className="vc-start__label">Frag den Concierge</span>}
+        {!offen && <span className="vc-start__label">Frag VIKO</span>}
       </motion.button>
     </>
   )
