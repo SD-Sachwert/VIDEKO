@@ -52,6 +52,20 @@ const waehleBlase = (liste) => {
   const gueltig = Array.isArray(liste) ? liste.filter((b) => b && b.titel && b.text) : []
   return gueltig.length ? gueltig[Math.floor(Math.random() * gueltig.length)] : STANDARD_BLASE
 }
+// Alle Blasentexte dieses Besuchs: die zufällig gewählte zuerst, dann die übrigen – sie wechseln, solange die Blase steht.
+const blasenReihe = (liste) => {
+  const gueltig = Array.isArray(liste) ? liste.filter((b) => b && b.titel && b.text) : []
+  if (!gueltig.length) return [STANDARD_BLASE]
+  const erste = waehleBlase(gueltig)
+  return [erste, ...gueltig.filter((b) => b !== erste).sort(() => Math.random() - 0.5)]
+}
+const BLASE_WECHSEL_MS = 7000
+const BLASE_TITEL = 'VIKO – Dein digitaler Küchenbutler'
+const STANDARD_SLOGAN = 'Zu deinen Diensten. Außer beim Abwasch.'
+
+// VIKO-Bilder (Visual Identity V1.0) – WebP, liegen unter public/viko/. Originale: Studio brand/viko/.
+const VIKO_PFAD = `${import.meta.env.BASE_URL || '/'}viko/`
+const vikoSet = (name, breiten) => breiten.map((b) => `${VIKO_PFAD}viko-${name}-${b}.webp ${b}w`).join(', ')
 const TAG = 24 * 60 * 60 * 1000
 const BLASE_WIEDER_NACH = 7 * TAG // gesehen, aber nicht reagiert
 const BLASE_RUHE_NACH_ZU = 30 * TAG // weggeklickt oder Chat benutzt
@@ -133,10 +147,42 @@ function Pegel({ quelle, label, aktiv }) {
   )
 }
 
-// Austauschbarer Avatar-Slot: Bild aus der Config (CONCIERGE_AVATAR_URL), sonst das Logo.
-function Avatar({ url }) {
+// VIKO-Gesicht. Eine Bild-URL aus der Config (CONCIERGE_AVATAR_URL) hat Vorrang, sonst die
+// mitgelieferten Größen per srcset (HiDPI). Lädt das Bild nicht, erscheint das VIDEKO-Logo.
+function Gesicht({ url, px }) {
   const [kaputt, setKaputt] = useState(false)
-  return <img src={url && !kaputt ? url : logo} alt="" onError={() => setKaputt(true)} />
+  if (kaputt) return <img className="vc-logo" src={logo} alt="" />
+  return (
+    <img
+      className="vc-gesicht"
+      src={url || `${VIKO_PFAD}viko-face-192.webp`}
+      srcSet={url ? undefined : vikoSet('face', [96, 192, 384])}
+      sizes={url ? undefined : `${px}px`}
+      width={px}
+      height={px}
+      alt=""
+      decoding="async"
+      onError={() => setKaputt(true)}
+    />
+  )
+}
+
+// Freigestellte VIKO-Figur (Begrüßung, Chat-Hero). Feste Maße gegen Layout-Sprünge;
+// lädt sie nicht, meldet sie das und der Aufrufer zeigt stattdessen das Gesicht.
+function Figur({ name, breite, hoehe, className, onFehler }) {
+  return (
+    <img
+      className={className}
+      src={`${VIKO_PFAD}viko-${name}-360.webp`}
+      srcSet={vikoSet(name, [360, 720])}
+      sizes={`${breite}px`}
+      width={breite}
+      height={hoehe}
+      alt=""
+      decoding="async"
+      onError={onFehler}
+    />
+  )
 }
 
 function LadeText() {
@@ -148,16 +194,45 @@ function LadeText() {
   return <span className="vc-tippt__text">{LADE_TEXTE[i]}</span>
 }
 
-function SprachLeiste({ z, ctrl, startZeit, onAuflegen }) {
+// Sprachansicht: großes Porträt mit Goldring. Der Ring folgt nur echten Ereignissen und dem
+// echten Audiopegel (wer gerade spricht) – keine Lippen- oder Gesichtsanimation.
+function sprachZustandVon(z) {
+  if (z.verbindung === 'getrennt') return { key: 'getrennt', text: 'Verbindung getrennt' }
+  if (z.verbindung !== 'verbunden') return { key: 'verbinde', text: 'Verbindung wird aufgebaut …' }
+  if (z.sprecher === 'assistent') return { key: 'spricht', text: 'VIKO spricht' }
+  if (z.mikro === 'stumm') return { key: 'stumm', text: 'Mikrofon deaktiviert' }
+  if (z.sprecher === 'du') return { key: 'du', text: 'Du sprichst – VIKO hört zu' }
+  if (z.sprecher === 'denkt') return { key: 'denkt', text: 'VIKO denkt nach …' }
+  return { key: 'hoert', text: 'VIKO hört zu' }
+}
+
+function SprachAnsicht({ z, ctrl, startZeit, onAuflegen, wenigBewegung }) {
   const [jetzt, setJetzt] = useState(() => Date.now())
   const [wechselFehler, setWechselFehler] = useState('')
+  const [bildKaputt, setBildKaputt] = useState(false)
+  const bildRef = useRef(null)
   useEffect(() => {
     const t = setInterval(() => setJetzt(Date.now()), 1000)
     return () => clearInterval(t)
   }, [])
+  const zustand = sprachZustandVon(z)
+  // Pegel des aktuellen Sprechers als CSS-Variable – ohne React-Renders.
+  useEffect(() => {
+    const el = bildRef.current
+    if (!el) return undefined
+    if (wenigBewegung) { el.style.setProperty('--pegel', '0'); return undefined }
+    const quelle = zustand.key === 'spricht' ? ctrl?.pegelKi : zustand.key === 'du' ? ctrl?.pegelMikro : null
+    let raf = 0
+    const schritt = () => {
+      const p = Math.min(1, (quelle?.() ?? 0) * 1.6)
+      el.style.setProperty('--pegel', p.toFixed(3))
+      raf = requestAnimationFrame(schritt)
+    }
+    raf = requestAnimationFrame(schritt)
+    return () => cancelAnimationFrame(raf)
+  }, [ctrl, zustand.key, wenigBewegung])
+
   const rest = ctrl && startZeit ? Math.max(0, ctrl.maxSekunden - Math.floor((jetzt - startZeit) / 1000)) : null
-  const verbindungText = z.verbindung === 'verbunden' ? 'verbunden' : z.verbindung === 'getrennt' ? 'getrennt' : 'verbinde …'
-  const sprecherText = z.verbindung !== 'verbunden' ? '' : z.sprecher === 'du' ? 'Du sprichst' : z.sprecher === 'assistent' ? 'VIKO spricht' : 'Hört zu'
   const stumm = z.mikro === 'stumm'
   const mehrereMikros = (z.geraete?.length || 0) > 1
 
@@ -167,26 +242,44 @@ function SprachLeiste({ z, ctrl, startZeit, onAuflegen }) {
   }
 
   return (
-    <div className="vc-sprache" role="group" aria-label="Sprachgespräch">
-      <div className="vc-sprache__status" aria-live="polite">
+    <div className={`vc-sprache vc-sprache--${zustand.key}`} role="group" aria-label="Sprachgespräch mit VIKO">
+      <div className="vc-sprache__bild" ref={bildRef}>
+        <span className="vc-sprache__ring" aria-hidden="true" />
+        {bildKaputt ? (
+          <img className="vc-logo" src={logo} alt="" />
+        ) : (
+          <img
+            className="vc-sprache__portrait"
+            src={`${VIKO_PFAD}viko-portrait-384.webp`}
+            srcSet={vikoSet('portrait', [384, 768])}
+            sizes="(max-width: 640px) 104px, 136px"
+            width={136}
+            height={136}
+            alt="VIKO"
+            decoding="async"
+            onError={() => setBildKaputt(true)}
+          />
+        )}
         <span className={`vc-sprache__punkt vc-sprache__punkt--${z.verbindung}`} aria-hidden="true" />
-        <span>{verbindungText}</span>
-        {sprecherText && <><span aria-hidden="true">·</span><strong>{sprecherText}</strong></>}
+      </div>
+      <p className="vc-sprache__zustand" aria-live="polite">{zustand.text}</p>
+      <div className="vc-sprache__status">
+        <span>{z.verbindung === 'verbunden' ? 'verbunden' : z.verbindung === 'getrennt' ? 'getrennt' : 'verbinde …'}</span>
         <span aria-hidden="true">·</span>
-        <span>Mikrofon {stumm ? 'stumm' : 'an'}</span>
-        {rest !== null && <span className="vc-sprache__rest">noch {Math.floor(rest / 60)}:{String(rest % 60).padStart(2, '0')}</span>}
+        <span>Mikrofon {stumm ? 'aus' : 'an'}</span>
+        {rest !== null && <><span aria-hidden="true">·</span><span className="vc-sprache__rest">noch {Math.floor(rest / 60)}:{String(rest % 60).padStart(2, '0')}</span></>}
       </div>
       <div className="vc-sprache__reihe">
         <Pegel quelle={ctrl?.pegelMikro} label="Du" aktiv={z.sprecher === 'du'} />
         <Pegel quelle={ctrl?.pegelKi} label="VIKO" aktiv={z.sprecher === 'assistent'} />
-        <span className="vc-sprache__knoepfe">
-          <button type="button" className="vc-knopf vc-knopf--klein" onClick={() => ctrl?.stumm(!stumm)} disabled={!ctrl} aria-pressed={stumm}>
-            {stumm ? <MicOff size={15} /> : <Mic size={15} />} {stumm ? 'Stumm' : 'Stummschalten'}
-          </button>
-          <button type="button" className="vc-knopf vc-knopf--klein vc-knopf--rot" onClick={onAuflegen} disabled={!ctrl}>
-            <PhoneOff size={15} /> Auflegen
-          </button>
-        </span>
+      </div>
+      <div className="vc-sprache__knoepfe">
+        <button type="button" className="vc-knopf" onClick={() => ctrl?.stumm(!stumm)} disabled={!ctrl} aria-pressed={stumm}>
+          {stumm ? <MicOff size={16} /> : <Mic size={16} />} {stumm ? 'Mikrofon an' : 'Stummschalten'}
+        </button>
+        <button type="button" className="vc-knopf vc-knopf--rot" onClick={onAuflegen} disabled={!ctrl}>
+          <PhoneOff size={16} /> Gespräch beenden
+        </button>
       </div>
       {mehrereMikros && (
         <label className="vc-sprache__mikro">
@@ -211,7 +304,11 @@ export default function Concierge() {
   const [offen, setOffen] = useState(anfang.offen)
   const [autoErledigt, setAutoErledigt] = useState(anfang.autoErledigt)
   const [blase, setBlase] = useState(false)
-  const [blasenText, setBlasenText] = useState(STANDARD_BLASE)
+  const [blasenListe, setBlasenListe] = useState([STANDARD_BLASE])
+  const [blasenNr, setBlasenNr] = useState(0)
+  const [figurKaputt, setFigurKaputt] = useState(false)
+  const [heldKaputt, setHeldKaputt] = useState(false)
+  const blasenText = blasenListe[blasenNr % blasenListe.length] || STANDARD_BLASE
   // 'wiederher' = nach Seitenwechsel ohne Animation, 'auto' = sanftes Auto-Öffnen, 'klick'
   const [oeffnenArt, setOeffnenArt] = useState(anfang.offen ? 'wiederher' : 'klick')
   const [config, setConfig] = useState(null) // null = noch nicht geladen
@@ -278,7 +375,7 @@ export default function Concierge() {
       setAutoErledigt(true)
       if (offenRef.current || !blaseFaellig()) return
       merkeBlase({ gezeigt: Date.now() })
-      setBlasenText(waehleBlase(config.blasenTexte))
+      setBlasenListe(blasenReihe(config.blasenTexte)); setBlasenNr(0)
       setBlase(true)
       if (config.statistik) zaehle('blase_gezeigt')
     }, config.autoOeffnen.verzoegerungMs)
@@ -292,6 +389,13 @@ export default function Concierge() {
     const t = setTimeout(() => { if (!blaseHoverRef.current) setBlase(false) }, istMobil() ? BLASE_STEHT_MS.mobil : BLASE_STEHT_MS.desktop)
     return () => clearTimeout(t)
   }, [blase])
+
+  // Solange die Blase steht, wechseln die Texte (nicht bei Hover, nicht bei reduzierter Bewegung).
+  useEffect(() => {
+    if (!blase || wenigBewegung || blasenListe.length < 2) return undefined
+    const t = setInterval(() => { if (!blaseHoverRef.current) setBlasenNr((n) => n + 1) }, BLASE_WECHSEL_MS)
+    return () => clearInterval(t)
+  }, [blase, wenigBewegung, blasenListe])
 
   const oeffnen = () => {
     if (blase) merkeBlase({ ruhe: Date.now() })
@@ -564,7 +668,7 @@ export default function Concierge() {
             transition={wenigBewegung ? { duration: 0.15 } : { type: 'spring', stiffness: 380, damping: 32 }}
           >
             <header className="vc-kopf">
-              <div className="vc-avatar"><Avatar url={avatarUrl} /></div>
+              <div className="vc-avatar"><Gesicht url={avatarUrl} px={44} /></div>
               <div className="vc-kopf__text">
                 <strong>VIKO</strong>
                 <span><i className="vc-punkt" aria-hidden="true" />Dein digitaler Küchenbutler · KI-gestützt</span>
@@ -576,6 +680,18 @@ export default function Concierge() {
 
             <div className="vc-liste-rahmen">
               <div className="vc-liste" ref={listeRef} onScroll={beimScrollen} aria-live="polite">
+                {leer && (
+                  <div className="vc-held">
+                    {!heldKaputt && (
+                      <Figur name="charming" breite={120} hoehe={150} className="vc-held__bild" onFehler={() => setHeldKaputt(true)} />
+                    )}
+                    <div className="vc-held__text">
+                      <strong>VIKO</strong>
+                      <p>{config?.persoenlichkeit?.slogan || STANDARD_SLOGAN}</p>
+                      <span>Digitaler Küchenbutler von VIDEKO · KI-gestützt</span>
+                    </div>
+                  </div>
+                )}
                 <div className="vc-msg vc-msg--assistent">
                   <Text text={gruss} />
                 </div>
@@ -658,7 +774,8 @@ export default function Concierge() {
 
             {aktiv && config?.sprache && (
               imGespraech && sprachZustand ? (
-                <SprachLeiste
+                <SprachAnsicht
+                  wenigBewegung={wenigBewegung}
                   z={sprachZustand}
                   ctrl={sprachCtrl}
                   startZeit={sprachStart}
@@ -732,8 +849,9 @@ export default function Concierge() {
         {!offen && blase && (
           <motion.div
             key="blase"
-            className="vc-blase"
-            role="status"
+            className={`vc-blase${figurKaputt ? ' vc-blase--ohne-figur' : ''}`}
+            role="complementary"
+            aria-label="Begrüßung von VIKO"
             onMouseEnter={() => { blaseHoverRef.current = true }}
             onMouseLeave={() => { blaseHoverRef.current = false }}
             initial={wenigBewegung ? { opacity: 0 } : { opacity: 0, y: 14, scale: 0.97, filter: 'blur(4px)' }}
@@ -741,9 +859,25 @@ export default function Concierge() {
             exit={wenigBewegung ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.98, transition: { duration: 0.25 } }}
             transition={wenigBewegung ? { duration: 0.2 } : { duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
           >
+            {figurKaputt ? (
+              <span className="vc-blase__gesicht" aria-hidden="true"><Gesicht url={avatarUrl} px={56} /></span>
+            ) : (
+              <Figur name="welcome" breite={124} hoehe={162} className="vc-blase__figur" onFehler={() => setFigurKaputt(true)} />
+            )}
             <button type="button" className="vc-blase__text" onClick={oeffnen}>
-              <strong>{blasenText.titel}</strong>
-              <span>{blasenText.text}</span>
+              <strong>{BLASE_TITEL}</strong>
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.span
+                  key={blasenNr}
+                  className="vc-blase__wechsel"
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.3 }}
+                >
+                  <em>{blasenText.titel}</em> {blasenText.text}
+                </motion.span>
+              </AnimatePresence>
             </button>
             <button type="button" className="vc-blase__zu" onClick={blaseZu} aria-label="Begrüßung ausblenden">
               <X size={15} />
@@ -777,7 +911,8 @@ export default function Concierge() {
             </motion.span>
           ) : (
             <motion.span key="auf" className="vc-start__inhalt" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }}>
-              <Avatar url={avatarUrl} />
+              <Gesicht url={avatarUrl} px={56} />
+              <i className="vc-start__online" aria-hidden="true" />
             </motion.span>
           )}
         </AnimatePresence>

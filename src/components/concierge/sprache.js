@@ -224,6 +224,15 @@ export async function sprachGespraech({ onZustand, onTranskript, onWerkzeug, onE
     else sende({ type: 'response.create' })
   }
 
+  // „denkt nach“: zwischen Sprechende des Besuchers und erstem KI-Ton. Nur aus echten
+  // Ereignissen abgeleitet; fällt nach 10 s ohne Antwort auf „hört zu“ zurück.
+  let denktTimer = 0
+  const denkt = () => {
+    if (kiSpricht || zustand.sprecher === 'du') return
+    melde({ sprecher: 'denkt' })
+    clearTimeout(denktTimer)
+    denktTimer = setTimeout(() => { if (zustand.sprecher === 'denkt') melde({ sprecher: 'hoert' }) }, 10000)
+  }
   const sprecherAus = () => {
     if (zustand.sprecher !== 'du') melde({ sprecher: kiSpricht ? 'assistent' : 'hoert' })
   }
@@ -255,6 +264,7 @@ export async function sprachGespraech({ onZustand, onTranskript, onWerkzeug, onE
         break
       case 'input_audio_buffer.speech_stopped':
         melde({ sprecher: 'hoert' })
+        denkt()
         break
       case 'output_audio_buffer.started':
         kiSpricht = true
@@ -268,6 +278,7 @@ export async function sprachGespraech({ onZustand, onTranskript, onWerkzeug, onE
         break
       case 'response.created':
         antwortLaeuft = true
+        if (gespraechAngefangen) denkt()
         break
       case 'response.function_call_arguments.done':
         werkzeug(e.name, e.call_id, e.arguments)
@@ -301,6 +312,7 @@ export async function sprachGespraech({ onZustand, onTranskript, onWerkzeug, onE
     if (beendet) return
     beendet = true
     clearTimeout(timer)
+    clearTimeout(denktTimer)
     clearInterval(stilleTimer)
     clearTimeout(trennTimer)
     navigator.mediaDevices.removeEventListener?.('devicechange', geraeteNeu)
