@@ -129,3 +129,73 @@ export async function chat(nachricht, onEreignis, signal) {
     try { onEreignis(JSON.parse(puffer)) } catch { /* ignorieren */ }
   }
 }
+
+/**
+ * Bilder vor dem Hochladen verkleinern (längste Kante max. 2400 px, JPEG).
+ * Spart Upload-Zeit und hält das Server-Limit ein. PDFs bleiben unverändert.
+ * Klappt das Verkleinern nicht, geht das Original raus — der Server prüft die Größe.
+ */
+async function verkleinere(datei) {
+  if (!/^image\/(jpeg|png|webp)$/.test(datei.type) || typeof createImageBitmap !== 'function') return datei
+  try {
+    const bild = await createImageBitmap(datei)
+    const max = 2400
+    const f = Math.min(1, max / Math.max(bild.width, bild.height))
+    if (f === 1 && datei.size < 1.5 * 1024 * 1024) { bild.close?.(); return datei }
+    const c = document.createElement('canvas')
+    c.width = Math.round(bild.width * f)
+    c.height = Math.round(bild.height * f)
+    c.getContext('2d').drawImage(bild, 0, 0, c.width, c.height)
+    bild.close?.()
+    const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.85))
+    if (!blob || blob.size >= datei.size) return datei
+    return new File([blob], datei.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' })
+  } catch {
+    return datei
+  }
+}
+
+/** Datei (PDF, Foto, Skizze, Grundriss) an den Concierge schicken. Antwort: {antwort, dateiId} */
+export async function sendeDatei(datei, { direktMaxMb = 4 } = {}) {
+  const fertig = await verkleinere(datei)
+  // Große Dateien (z. B. Grundriss-PDF bis 20 MB) passen nicht durch die
+  // Server-Funktion: Sie gehen per signierter URL direkt in den privaten
+  // Speicher und werden danach serverseitig geprüft.
+  if (fertig.size > direktMaxMb * 1024 * 1024) {
+    const kopf = { 'Content-Type': 'application/json' }
+    const basis = { sitzung: sitzung(), seite: seite(), name: fertig.name }
+    const s = await fetch(`${BASIS}/datei`, {
+      method: 'POST', headers: kopf,
+      body: JSON.stringify({ ...basis, schritt: 'start', groesse: fertig.size, typ: fertig.type }),
+    }).then(json)
+    const hoch = s?.uploadUrl && await fetch(s.uploadUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': fertig.type || 'application/octet-stream' },
+      body: fertig,
+    }).catch(() => null)
+    if (!hoch?.ok) throw new Error('Hochladen hat nicht geklappt. Schick die Datei gern an info@videko-kuechen.de.')
+    return fetch(`${BASIS}/datei`, {
+      method: 'POST', headers: kopf,
+      body: JSON.stringify({ ...basis, schritt: 'fertig', pfad: s.pfad }),
+    }).then(json)
+  }
+  const form = new FormData()
+  form.append('sitzung', sitzung())
+  form.append('seite', seite())
+  form.append('datei', fertig, fertig.name)
+  return fetch(`${BASIS}/datei`, { method: 'POST', body: form }).then(json)
+}
+
+// Anonyme Tageszähler (nur wenn im Cockpit eingeschaltet): kein Cookie, keine ID,
+// kein Speicher im Browser — je Seitenaufruf höchstens einmal je Ereignis.
+const gezaehlt = new Set()
+export function zaehle(ereignis) {
+  if (gezaehlt.has(ereignis)) return
+  gezaehlt.add(ereignis)
+  fetch(`${BASIS}/ereignis`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ereignis }),
+    keepalive: true,
+  }).catch(() => { /* Zählung ist nie wichtiger als die Seite */ })
+}

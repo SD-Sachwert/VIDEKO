@@ -13,11 +13,12 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { ArrowDown, ArrowUp, CalendarDays, ChevronDown, Mic, MicOff, PhoneCall, PhoneOff, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, CalendarDays, ChevronDown, Mic, MicOff, Paperclip, PhoneCall, PhoneOff, X } from 'lucide-react'
 import { useLenis } from 'lenis/react'
 import logo from '../../assets/brand/logo-web-auf-dunkel.webp'
-import { chat, ladeConfig, ladeTermine } from './api.js'
+import { chat, ladeConfig, ladeTermine, sendeDatei, zaehle } from './api.js'
 import { FormularKarte } from './FormularKarte.jsx'
+import { formularSprache } from './sprachwahl.js'
 import './concierge.css'
 
 const VERLAUF_KEY = 'videko-concierge-verlauf'
@@ -197,6 +198,9 @@ export default function Concierge() {
   const [laeuft, setLaeuft] = useState(false)
   const [karte, setKarte] = useState(null) // { id, art, vorbelegt, termine }
   const [sprache, setSprache] = useState(null) // null | 'einwilligung' | 'verbinde' | 'aktiv'
+  // Gesprächssprache (ISO-Code), sobald der Concierge sie meldet – für Formular und Bestätigungen.
+  const [gespraechSprache, setGespraechSprache] = useState(null)
+  const lang = formularSprache(gespraechSprache)
   const [sprachZustand, setSprachZustand] = useState(null)
   const [sprachCtrl, setSprachCtrl] = useState(null)
   const [sprachStart, setSprachStart] = useState(0)
@@ -207,6 +211,7 @@ export default function Concierge() {
   const karteRef = useRef(null)
   const eingabeRef = useRef(null)
   const abortRef = useRef(null)
+  const dateiRef = useRef(null)
   const offenRef = useRef(offen)
   const amEndeRef = useRef(true)
   const lenis = useLenis()
@@ -252,6 +257,7 @@ export default function Concierge() {
       merkeBlase({ gezeigt: Date.now() })
       setBlasenText(waehleBlase(config.blasenTexte))
       setBlase(true)
+      if (config.statistik) zaehle('blase_gezeigt')
     }, config.autoOeffnen.verzoegerungMs)
     return () => clearTimeout(t)
   }, [autoErledigt, config])
@@ -267,6 +273,7 @@ export default function Concierge() {
   const oeffnen = () => {
     if (blase) merkeBlase({ ruhe: Date.now() })
     setOeffnenArt('klick'); setBlase(false); setAutoErledigt(true); setOffen(true)
+    if (config?.statistik) zaehle('geoeffnet')
   }
   const blaseZu = () => { merkeBlase({ ruhe: Date.now() }); setBlase(false) }
   const schliessen = () => { setOffen(false); setBlase(false) }
@@ -387,7 +394,10 @@ export default function Concierge() {
     try {
       await chat(nachricht, (e) => {
         if (e.t === 'text') aendere((m) => ({ ...m, text: m.text + e.d }))
-        else if (e.t === 'formular') setKarte({ id: neueId(), art: FORMULAR_ARTEN.includes(e.d?.art) ? e.d.art : 'anfrage', vorbelegt: e.d || {}, termine: e.d?.termine || null })
+        else if (e.t === 'formular') {
+          if (e.d?.sprache) setGespraechSprache(e.d.sprache)
+          setKarte({ id: neueId(), art: FORMULAR_ARTEN.includes(e.d?.art) ? e.d.art : 'anfrage', vorbelegt: e.d || {}, termine: e.d?.termine || null })
+        }
         else if (e.t === 'termine' && Array.isArray(e.d) && e.d.length) {
           setKarte((k) => ({ id: neueId(), art: 'termin', vorbelegt: k?.art === 'termin' ? k.vorbelegt : {}, termine: e.d }))
         } else if (e.t === 'fehler') aendere((m) => ({ ...m, fehler: true, text: m.text || e.d }))
@@ -400,6 +410,36 @@ export default function Concierge() {
       setNachrichten((n) => n.filter((m) => m.id !== antwortId || m.text))
     }
   }, [laeuft])
+
+  // Datei an den Concierge: Besucher-Zeile mit Dateinamen, Antwort kommt vom Server
+  // (Claude hat die Datei angesehen). Fehler werden ehrlich angezeigt.
+  const dateiGewaehlt = async (e) => {
+    // Mehrere Fotos auf einmal: nacheinander, jede Datei mit eigener Antwort.
+    // Höchstzahl pro Gespräch prüft der Server und meldet sie verständlich.
+    const dateien = Array.from(e.target.files ?? []).slice(0, 5)
+    e.target.value = ''
+    if (!dateien.length || laeuft) return
+    setKarte(null)
+    amEndeRef.current = true
+    setLaeuft(true)
+    try {
+      for (const datei of dateien) {
+        const antwortId = neueId()
+        setNachrichten((n) => [...n, { id: neueId(), rolle: 'besucher', text: `📎 ${datei.name}` }, { id: antwortId, rolle: 'assistent', text: '' }])
+        const aendere = (f) => setNachrichten((n) => n.map((m) => (m.id === antwortId ? f(m) : m)))
+        try {
+          const d = await sendeDatei(datei, { direktMaxMb: config?.upload?.direktMaxMb ?? 4 })
+          aendere((m) => ({ ...m, text: d.antwort || 'Danke, die Datei ist angekommen. Das Team sieht sie sich an.' }))
+        } catch (err) {
+          aendere((m) => ({ ...m, fehler: true, text: err.message }))
+          if (err.status === 429 || err.status === 403) break
+        }
+      }
+    } finally {
+      setLaeuft(false)
+    }
+  }
+  const uploadAn = Boolean(config?.upload?.aktiv)
 
   const chip = (c) => {
     if (c.karte) {
@@ -414,7 +454,9 @@ export default function Concierge() {
     amEndeRef.current = true
     // Nur das bestätigen, was der Server sagt – nie eine Buchung vortäuschen.
     const text = ergebnis?.hinweis
-      || (ergebnis?.gebucht ? 'Dein Termin ist eingetragen.' : ergebnis?.vorgemerkt ? 'Dein Wunschtermin ist vorgemerkt, aber noch nicht fest. Das Team bestätigt ihn dir.' : 'Danke, deine Anfrage ist angekommen. Das Team meldet sich bei dir.')
+      || (lang === 'de'
+        ? (ergebnis?.gebucht ? 'Dein Termin ist eingetragen.' : ergebnis?.vorgemerkt ? 'Dein Wunschtermin ist vorgemerkt, aber noch nicht fest. Das Team bestätigt ihn dir.' : 'Danke, deine Anfrage ist angekommen. Das Team meldet sich bei dir.')
+        : (ergebnis?.gebucht ? 'Your appointment is booked.' : ergebnis?.vorgemerkt ? 'Your preferred time is noted but not fixed yet. The team will confirm it.' : 'Thank you, your request has arrived. The team will get back to you.'))
     setNachrichten((n) => [...n, { id: neueId(), rolle: 'assistent', text, bestaetigt: true }])
   }
 
@@ -435,6 +477,7 @@ export default function Concierge() {
       }
     }
     if (name === 'formular_anzeigen') {
+      if (args?.sprache) setGespraechSprache(args.sprache)
       zeigeKarte(args?.art, args || {})
       return { angezeigt: true }
     }
@@ -536,6 +579,7 @@ export default function Concierge() {
                       key={karte.id}
                       art={karte.art}
                       vorbelegt={karte.vorbelegt}
+                      sprache={gespraechSprache}
                       termineVorab={karte.termine}
                       kalender={config?.kalender}
                       terminArten={config?.terminArten}
@@ -547,15 +591,23 @@ export default function Concierge() {
 
                 {sprache === 'einwilligung' && (
                   <div className="vc-karte">
-                    <strong className="vc-karte__titel"><PhoneCall size={16} /> Lieber sprechen statt tippen?</strong>
-                    <p>
-                      Gern! Kurz vorab: Am Apparat ist der digitale Empfang, kein Mensch aus dem Team. Dafür braucht dein Browser Zugriff aufs Mikrofon.
-                      Deine Sprache wird zur Verarbeitung an OpenAI (USA) übertragen und als Text-Protokoll bei uns gespeichert,
-                      damit das Team deine Anfrage bearbeiten kann. Aufnahmen speichern wir nicht.
-                    </p>
+                    <strong className="vc-karte__titel"><PhoneCall size={16} /> {lang === 'de' ? 'Lieber sprechen statt tippen?' : 'Rather talk than type?'}</strong>
+                    {lang === 'de' ? (
+                      <p>
+                        Gern! Kurz vorab: Am Apparat ist der digitale Empfang, kein Mensch aus dem Team. Dafür braucht dein Browser Zugriff aufs Mikrofon.
+                        Deine Sprache wird zur Verarbeitung an OpenAI (USA) übertragen und als Text-Protokoll bei uns gespeichert,
+                        damit das Team deine Anfrage bearbeiten kann. Aufnahmen speichern wir nicht.
+                      </p>
+                    ) : (
+                      <p>
+                        Sure! Just so you know: you will be talking to our digital reception, not a person from the team. Your browser needs access to the microphone.
+                        Your voice is sent to OpenAI (USA) for processing and stored with us as a text transcript
+                        so the team can handle your request. We do not store recordings.
+                      </p>
+                    )}
                     <div className="vc-karte__aktionen">
-                      <button type="button" className="vc-knopf vc-knopf--gold" onClick={spracheStarten}>Einverstanden, starten</button>
-                      <button type="button" className="vc-knopf" onClick={() => setSprache(null)}>Lieber schreiben</button>
+                      <button type="button" className="vc-knopf vc-knopf--gold" onClick={spracheStarten}>{lang === 'de' ? 'Einverstanden, starten' : 'I agree, start'}</button>
+                      <button type="button" className="vc-knopf" onClick={() => setSprache(null)}>{lang === 'de' ? 'Lieber schreiben' : 'Type instead'}</button>
                     </div>
                   </div>
                 )}
@@ -616,12 +668,35 @@ export default function Concierge() {
                 }}
                 aria-label="Nachricht an den Concierge"
               />
+              {uploadAn && (
+                <>
+                  <input
+                    ref={dateiRef}
+                    type="file"
+                    accept="application/pdf,image/jpeg,image/png,image/webp"
+                    multiple
+                    hidden
+                    onChange={dateiGewaehlt}
+                  />
+                  <button
+                    type="button"
+                    className="vc-anhang"
+                    disabled={laeuft || !aktiv || Boolean(imGespraech)}
+                    onClick={() => dateiRef.current?.click()}
+                    aria-label={`Grundriss, Foto oder PDF anhängen (max. ${config.upload.maxMb} MB)`}
+                    title={`Grundriss, Foto oder PDF anhängen (max. ${config.upload.maxMb} MB)`}
+                  >
+                    <Paperclip size={18} />
+                  </button>
+                </>
+              )}
               <button type="submit" className="vc-senden" disabled={!eingabe.trim() || laeuft || !aktiv} aria-label="Senden">
                 <ArrowUp size={20} />
               </button>
             </form>
             <p className="vc-fuss">
               Digitaler Empfang, KI-gestützt – meine Antworten sind unverbindlich und können mal danebenliegen. Preise und Zusagen kommen immer vom Team.{' '}
+              {uploadAn && 'Hochgeladene Dateien sieht nur das VIDEKO-Team; sie werden automatisch gelöscht. '}
               <a href="/datenschutz#concierge">Datenschutz</a>
             </p>
           </motion.section>
