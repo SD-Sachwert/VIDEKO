@@ -749,7 +749,7 @@ export default function Concierge() {
               <X size={15} />
             </button>
             <div className="vc-blase__aktionen">
-              <button type="button" className="vc-blase__aktion" onClick={oeffnen}>Frage stellen</button>
+              <button type="button" className="vc-blase__aktion" onClick={oeffnen}>Frag VIKO</button>
               <button
                 type="button"
                 className="vc-blase__aktion vc-blase__aktion--gold"
