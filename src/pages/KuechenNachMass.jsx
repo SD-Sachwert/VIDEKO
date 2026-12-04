@@ -177,7 +177,7 @@ export default function KuechenNachMass() {
             </div>
           </Reveal>
           <Reveal className="aaeh-split__media">
-            <Img src={raumImg} alt="" sizes="(max-width: 900px) 100vw, 560px" />
+            <Img src={raumImg} alt="Kleine Küche auf wenig Fläche: kompakte Insel mit zwei Hockern, Hochschrank mit ausziehbarem Vorratsauszug und beleuchtete Wandnische (KI-generiertes Symbolbild)" sizes="(max-width: 900px) 100vw, 560px" />
           </Reveal>
         </div>
       </section>

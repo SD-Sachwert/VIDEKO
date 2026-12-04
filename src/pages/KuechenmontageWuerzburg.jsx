@@ -128,7 +128,7 @@ export default function KuechenmontageWuerzburg() {
             </div>
           </Reveal>
           <Reveal className="aaeh-split__media">
-            <Img src={aufmassImg} alt="" sizes="(max-width: 900px) 100vw, 560px" />
+            <Img src={aufmassImg} alt="Küchenplanung am Tablet: 3D-Modell einer Küche neben Grundriss, Zollstock und Materialmustern (KI-generiertes Symbolbild)" sizes="(max-width: 900px) 100vw, 560px" />
           </Reveal>
         </div>
       </section>

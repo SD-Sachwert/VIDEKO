@@ -32,7 +32,14 @@ import { useNearViewport } from './LazyBg.jsx'
  * Viewportnaehe kommt. Abmessungen stehen von Anfang an im Markup, das Layout
  * ist also identisch und es entsteht kein Layoutsprung.
  * Niemals fuer das LCP-Bild verwenden.
+ *
+ * Solange ein `defer`-Bild noch nicht geladen ist, traegt es ein transparentes
+ * 1x1-GIF als `src` (04.12.2026). Vorher stand dort gar kein `src`, und
+ * SEO-Crawler meldeten das als defektes Bild (Footer). Das GIF ist inline,
+ * erzeugt also keine Anfrage und aendert nichts an der Ladereihenfolge.
  */
+const PLATZHALTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+
 export default function Img({
   src,
   alt = '',
@@ -52,7 +59,7 @@ export default function Img({
   return (
     <img
       ref={defer ? ref : undefined}
-      src={zeigen ? src : undefined}
+      src={zeigen ? src : PLATZHALTER}
       alt={alt}
       className={className}
       srcSet={zeigen ? meta?.srcSet : undefined}

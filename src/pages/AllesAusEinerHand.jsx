@@ -219,7 +219,7 @@ export default function AllesAusEinerHand() {
             </div>
           </Reveal>
           <Reveal className="aaeh-split__media">
-            <Img src={raumImg} alt="" sizes="(max-width: 900px) 100vw, 560px" />
+            <Img src={raumImg} alt="Wohnküche mit Holzfronten, Kochinsel mit Barhockern und angrenzendem Wohnbereich mit Sofa (KI-generiertes Symbolbild)" sizes="(max-width: 900px) 100vw, 560px" />
           </Reveal>
         </div>
       </section>

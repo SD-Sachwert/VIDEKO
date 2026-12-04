@@ -189,10 +189,10 @@ const ALLE_STATISCHEN_ROUTEN = [
   },
   {
     path: '/arbeitsplatten',
-    lastModified: '2026-08-24',
-    title: 'Arbeitsplatten für die Küche: Holz, Stein, Keramik & Compact | VIDEKO Küchen',
+    lastModified: '2026-12-04',
+    title: 'Arbeitsplatten: Holz, Stein, Keramik & Compact | VIDEKO',
     description:
-      'Welche Arbeitsplatte hält deinem Alltag stand? Massivholz, Naturstein, Keramik und Compact im ehrlichen Vergleich – mit Aufmaß, Kante und Ausschnitten über VIDEKO.',
+      'Welche Arbeitsplatte hält deinem Alltag stand? Massivholz, Naturstein, Keramik und Compact im ehrlichen Vergleich – mit Aufmaß und Ausschnitten von VIDEKO.',
     crumb: 'Arbeitsplatten',
     ogImage: ogArbeitsplatten,
     service: {
@@ -322,10 +322,10 @@ const ALLE_STATISCHEN_ROUTEN = [
   },
   {
     path: '/beratung',
-    lastModified: '2026-11-02',
+    lastModified: '2026-12-04',
     title: 'Küchenberatung Würzburg – persönlich & unverbindlich | VIDEKO Küchen',
     description:
-      'Persönliche Küchenberatung in Würzburg: Wünsche, Grundriss und Budget besprechen, Materialien vergleichen und die nächsten Schritte planen. Termin bei VIDEKO anfragen.',
+      'Persönliche Küchenberatung in Würzburg: Wünsche, Grundriss und Budget klären, Materialien vergleichen, nächste Schritte planen. Termin bei VIDEKO anfragen.',
     crumb: 'Beratung',
     ogImage: ogLeistungen,
     service: {

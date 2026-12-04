@@ -245,7 +245,7 @@ export default function Leistungen() {
               <h2 className="lintro__title">Deine neue Küche. <span className="grad">Ein klarer Prozess.</span></h2>
               <p className="lintro__text">Strukturiert, transparent und persönlich begleitet – von der ersten Idee bis zur letzten Schraube.</p>
               <div className="ltl__hero">
-                <img src={featureImg} alt="" loading="lazy" />
+                <img src={featureImg} alt="Helle Küche mit Kochinsel, vier Barhockern, Vitrinenschrank und indirekter Beleuchtung (KI-generiertes Symbolbild)" loading="lazy" />
                 <span className="ltl__overlay"><b>Dein Projekt im Blick</b><i>Wir koordinieren alle Gewerke und halten dich immer auf dem Laufenden.</i></span>
               </div>
             </Reveal>

@@ -105,7 +105,7 @@ export default function ProjektKuechen({ variante }) {
             </div>
           </Reveal>
           <Reveal className="aaeh-split__media">
-            <Img src={splitImg} alt="" sizes="(max-width: 900px) 100vw, 560px" />
+            <Img src={splitImg} alt="Küchenplanung am Tablet: 3D-Modell einer Küche neben Grundriss, Zollstock und Materialmustern (KI-generiertes Symbolbild)" sizes="(max-width: 900px) 100vw, 560px" />
           </Reveal>
         </div>
       </section>

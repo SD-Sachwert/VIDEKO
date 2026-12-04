@@ -113,7 +113,7 @@ export default function Journal() {
           <Reveal className="jfaqblock__left">
             <span className="kicker">Beliebte Fragen</span>
             <h2 className="jfaqblock__title">Fragen, die fast jeder vor der <span className="grad">Küchenplanung</span> hat.</h2>
-            <div className="jfaqblock__img"><Img src={faqImg} alt="" sizes="(max-width: 900px) 100vw, 520px" /></div>
+            <div className="jfaqblock__img"><Img src={faqImg} alt="Helle Küche in Beige- und Steintönen mit Kochinsel, offenem Regal und Essplatz am Fenster (KI-generiertes Symbolbild)" sizes="(max-width: 900px) 100vw, 520px" /></div>
           </Reveal>
           <div className="jfaqblock__grid">
             {journalFaqs.map((f, i) => (
