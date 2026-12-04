@@ -161,6 +161,21 @@ export async function sprachGespraech({ onZustand, onTranskript, onWerkzeug, onE
   }
   const { token, modell } = sitzung
   const maxSekunden = Number(sitzung.maxSekunden) > 0 ? Number(sitzung.maxSekunden) : 300
+  // Sprechhilfen ("Battler", "Kuker" …) zurück in korrekte Schreibweisen – nur
+  // für Texte des Assistenten. Liste kommt vom Studio; fehlt sie oder ist sie
+  // fehlerhaft, bleibt der Text unverändert.
+  let regeln = []
+  try {
+    regeln = (Array.isArray(sitzung.schreibweisen) ? sitzung.schreibweisen : [])
+      .filter((r) => Array.isArray(r) && typeof r[0] === 'string' && typeof r[1] === 'string')
+      .map(([quelle, ziel]) => [new RegExp(quelle, 'giu'), ziel])
+  } catch { regeln = [] }
+  const korrigiere = (t) => {
+    if (typeof t !== 'string' || !t) return t
+    try { return regeln.reduce((s, [re, ziel]) => s.replace(re, ziel), t) } catch { return t }
+  }
+  // Freitextfelder, die das Modell formuliert. Name, Telefon, E-Mail bleiben wörtlich.
+  const FREITEXT = ['thema', 'rueckruf_wunsch', 'budget', 'lieferzeitraum', 'zusammenfassung']
 
   const pc = new RTCPeerConnection()
   const audio = document.createElement('audio')
@@ -213,7 +228,10 @@ export async function sprachGespraech({ onZustand, onTranskript, onWerkzeug, onE
     try { args = argsText ? JSON.parse(argsText) : {} } catch { args = {} }
     let output
     try {
-      output = onWerkzeug ? await onWerkzeug(name, args) : { fehler: 'unbekannt' }
+      const angezeigt = args && typeof args === 'object'
+        ? Object.fromEntries(Object.entries(args).map(([k, v]) => [k, FREITEXT.includes(k) ? korrigiere(v) : v]))
+        : args
+      output = onWerkzeug ? await onWerkzeug(name, angezeigt) : { fehler: 'unbekannt' }
     } catch (err) {
       output = { fehler: err?.message || 'Werkzeug fehlgeschlagen' }
     }
@@ -251,7 +269,7 @@ export async function sprachGespraech({ onZustand, onTranskript, onWerkzeug, onE
       case 'response.output_audio_transcript.done':
       case 'response.audio_transcript.done':
         if (e.transcript?.trim()) {
-          const z = { rolle: 'assistent', text: e.transcript.trim() }
+          const z = { rolle: 'assistent', text: korrigiere(e.transcript.trim()) }
           transkript.push(z)
           onTranskript?.(z)
         }

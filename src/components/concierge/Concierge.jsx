@@ -169,7 +169,7 @@ function Gesicht({ url, px }) {
 
 // Freigestellte VIKO-Figur (Begrüßung, Chat-Hero). Feste Maße gegen Layout-Sprünge;
 // lädt sie nicht, meldet sie das und der Aufrufer zeigt stattdessen das Gesicht.
-function Figur({ name, breite, hoehe, className, onFehler }) {
+function Figur({ name, breite, hoehe, className, onFehler, onGeladen }) {
   return (
     <img
       className={className}
@@ -181,7 +181,24 @@ function Figur({ name, breite, hoehe, className, onFehler }) {
       alt=""
       decoding="async"
       onError={onFehler}
+      onLoad={onGeladen}
     />
+  )
+}
+
+// M3 Stufe A (CSS-Bewegung, keine Animation der Figur): Beim Öffnen blendet die Willkommens-Pose
+// einmal in die Hero-Pose über – nur wenn die Willkommens-Pose schon geladen war (Blase), also
+// ohne zusätzlichen Download. Nach Seitenwechsel oder bei reduzierter Bewegung: nur das Standbild.
+function HeldFigur({ ueberblenden, onFehler }) {
+  const [vorherKaputt, setVorherKaputt] = useState(false)
+  const mitVorher = ueberblenden && !vorherKaputt
+  return (
+    <div className={`vc-held__figur${mitVorher ? ' vc-held__figur--blende' : ''}`}>
+      <Figur name="charming" breite={120} hoehe={150} className="vc-held__bild" onFehler={onFehler} />
+      {mitVorher && (
+        <Figur name="welcome" breite={120} hoehe={150} className="vc-held__bild vc-held__vorher" onFehler={() => setVorherKaputt(true)} />
+      )}
+    </div>
   )
 }
 
@@ -336,6 +353,7 @@ export default function Concierge() {
   const amEndeRef = useRef(true)
   const lenis = useLenis()
   const wenigBewegung = useReducedMotion()
+  const willkommenGeladenRef = useRef(false)
 
   useEffect(() => { offenRef.current = offen }, [offen])
 
@@ -668,7 +686,7 @@ export default function Concierge() {
             transition={wenigBewegung ? { duration: 0.15 } : { type: 'spring', stiffness: 380, damping: 32 }}
           >
             <header className="vc-kopf">
-              <div className="vc-avatar"><Gesicht url={avatarUrl} px={44} /></div>
+              <div className={`vc-avatar${laeuft ? ' vc-avatar--wartet' : ''}`}><Gesicht url={avatarUrl} px={44} /></div>
               <div className="vc-kopf__text">
                 <strong>VIKO</strong>
                 <span><i className="vc-punkt" aria-hidden="true" />Dein digitaler Küchenbutler · KI-gestützt</span>
@@ -683,7 +701,10 @@ export default function Concierge() {
                 {leer && (
                   <div className="vc-held">
                     {!heldKaputt && (
-                      <Figur name="charming" breite={120} hoehe={150} className="vc-held__bild" onFehler={() => setHeldKaputt(true)} />
+                      <HeldFigur
+                        ueberblenden={!wenigBewegung && oeffnenArt !== 'wiederher' && willkommenGeladenRef.current}
+                        onFehler={() => setHeldKaputt(true)}
+                      />
                     )}
                     <div className="vc-held__text">
                       <strong>VIKO</strong>
@@ -862,7 +883,17 @@ export default function Concierge() {
             {figurKaputt ? (
               <span className="vc-blase__gesicht" aria-hidden="true"><Gesicht url={avatarUrl} px={56} /></span>
             ) : (
-              <Figur name="welcome" breite={124} hoehe={162} className="vc-blase__figur" onFehler={() => setFigurKaputt(true)} />
+              <>
+                <span className="vc-blase__licht" aria-hidden="true" />
+                <Figur
+                  name="welcome"
+                  breite={124}
+                  hoehe={162}
+                  className="vc-blase__figur"
+                  onFehler={() => setFigurKaputt(true)}
+                  onGeladen={() => { willkommenGeladenRef.current = true }}
+                />
+              </>
             )}
             <button type="button" className="vc-blase__text" onClick={oeffnen}>
               <strong>{BLASE_TITEL}</strong>
