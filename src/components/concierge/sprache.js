@@ -313,10 +313,19 @@ export async function sprachGespraech({ onZustand, onTranskript, onWerkzeug, onE
         if (!ersteAntwortFertig) setTimeout(() => { if (!ersteAntwortFertig && !kiSpricht) { ersteAntwortFertig = true; begruessungEnde = Date.now() } }, 1500)
         break
       }
-      case 'error':
-        // Nicht fatal (z. B. abgelehnte response.create); nur zur Fehlersuche.
+      case 'error': {
+        // Meist nicht fatal (z. B. abgelehnte response.create). Ausnahme:
+        // Kontingent/Guthaben erschöpft – dann kann VIKO gar nicht sprechen.
+        // Nicht stumm verbunden bleiben, sondern verständlich beenden.
+        const code = String(e.error?.code || '')
+        const text = String(e.error?.message || '')
+        if (/insufficient_quota|billing/i.test(code) || /no credits|quota|billing/i.test(text)) {
+          beenden('fehler', 'Meine Stimme ist gerade nicht verfügbar. Schreib mir gern hier – oder ruf uns an: 0931 29764861.')
+          break
+        }
         if (import.meta.env?.DEV) console.warn('[Concierge Sprache]', e.error?.message || e)
         break
+      }
       default:
         break
     }
