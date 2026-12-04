@@ -161,8 +161,8 @@ export async function sprachGespraech({ onZustand, onTranskript, onWerkzeug, onE
   }
   const { token, modell } = sitzung
   const maxSekunden = Number(sitzung.maxSekunden) > 0 ? Number(sitzung.maxSekunden) : 300
-  // Sprechhilfen ("Battler", "Kuker" …) zurück in korrekte Schreibweisen – nur
-  // für Texte des Assistenten. Liste kommt vom Studio; fehlt sie oder ist sie
+  // Sprechhilfen ("Battler", "Kuker" …) zurück in korrekte Schreibweisen – für
+  // Assistent und Besucher-Transkript. Liste kommt vom Studio; fehlt sie oder ist sie
   // fehlerhaft, bleibt der Text unverändert.
   let regeln = []
   try {
@@ -261,7 +261,8 @@ export async function sprachGespraech({ onZustand, onTranskript, onWerkzeug, onE
     switch (e.type) {
       case 'conversation.item.input_audio_transcription.completed':
         if (e.transcript?.trim()) {
-          const z = { rolle: 'besucher', text: e.transcript.trim() }
+          // Auch die Spracherkennung schreibt „Kuker“/„Battler“ – korrekt anzeigen und speichern.
+          const z = { rolle: 'besucher', text: korrigiere(e.transcript.trim()) }
           transkript.push(z)
           onTranskript?.(z)
         }
