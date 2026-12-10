@@ -14,7 +14,7 @@
  * lief noch unter der SDS – dessen Teilnahme- und Einwilligungstexte bleiben
  * deshalb fest auf `SD_SACHWERT` (siehe stadtfest-recht.js).
  *
- * Offen: Umsatzsteuer-Identifikationsnummer (noch keine erteilt, `vatId: null`).
+ * Umsatzsteuer-Identifikationsnummer der VIDEKO Küchen eG ist hinterlegt.
  */
 
 /**
@@ -142,8 +142,8 @@ export const VIDEKO_EG = {
   registerCourt: 'Amtsgericht Würzburg',
   registerType: 'Genossenschaftsregister',
   registerNumber: 'GnR 298',
-  // noch keine USt-IdNr. erteilt (Stand 08.10.2026) – Impressum lässt den Abschnitt dann weg
-  vatId: null,
+  // Umsatzsteuer-Identifikationsnummer der VIDEKO Küchen eG.
+  vatId: 'DE466660416',
   auditAssociation: 'DIVK Deutscher Interessenverband der Kleingenossenschaften e.V., Hildesheim',
   operatorEmail: 'info@videko-kuechen.de',
   // Festnetz für Impressum und Studio (bestätigt am 26.11.2026).
