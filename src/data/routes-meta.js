@@ -151,7 +151,7 @@ const ALLE_STATISCHEN_ROUTEN = [
     lastModified: '2026-11-02',
     title: 'Welche Küche passt zu mir? Küchenstil-Test | VIDEKO Küchen',
     description:
-      'Welche Küche passt zu dir? Finde mit dem kostenlosen VIDEKO Küchenstil-Test deine Stilrichtung, passende Materialien und Prioritäten für die Planung – ohne Registrierung.',
+      'Welche Küche passt zu dir? Der kostenlose VIDEKO Küchenstil-Test zeigt Stilrichtung, passende Materialien und Prioritäten für die Planung – ohne Registrierung.',
     crumb: 'Stylefinder',
     ogImage: ogStylefinder,
   },
@@ -224,7 +224,7 @@ const ALLE_STATISCHEN_ROUTEN = [
     lastModified: '2026-11-26',
     title: 'Küchen für Bauträger in Würzburg – Planung & Montage | VIDEKO',
     description:
-      'Küchenplanung, Aufmaß und Montage für Mehrfamilienhäuser und Neubauprojekte in Würzburg und der Region. Lieferung auch deutschlandweit, Lieferkosten trägt der Auftraggeber.',
+      'Küchenplanung, Aufmaß und Montage für Mehrfamilienhäuser und Neubauprojekte in Würzburg und der Region. Lieferung deutschlandweit gegen Lieferkosten.',
     crumb: 'Küchen für Bauträger',
     ogImage: ogProjektBautraeger,
     service: {
@@ -256,9 +256,9 @@ const ALLE_STATISCHEN_ROUTEN = [
   {
     path: '/marken',
     lastModified: '2026-11-26',
-    title: 'Küchenmarken in Würzburg: Schüller, next125, nobilia, IMPULS | VIDEKO',
+    title: 'Küchenmarken Würzburg: Schüller, next125, nobilia, IMPULS | VIDEKO',
     description:
-      'Die Marken bei VIDEKO in Würzburg: Küchen von Schüller, next125, IMPULS und nobilia, Geräte von Miele, BORA, NEFF, Bosch und AEG, Spülen und Armaturen von Quooker, BLANCO und SCHOCK.',
+      'Bei VIDEKO in Würzburg: Küchen von Schüller, next125, IMPULS und nobilia, Geräte von Miele, BORA, NEFF, Bosch und AEG, Spülen von Quooker, BLANCO und SCHOCK.',
     crumb: 'Marken',
     ogImage: ogMarken,
     faqs: MARKEN_FAQS,
